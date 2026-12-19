@@ -153,6 +153,8 @@
     <string name="alarm_label">Будильник</string>
     <string name="date_picker_title">Выберите дату</string>
     <string name="notification_channel_alarms">Будильники</string>
+    <string name="close">Закрыть</string>
+    <string name="calendar_detail_no_comment">Комментария пока нет</string>
     <string name="topic_error_empty_name">Введите название тематики</string>
     <string name="topic_error_name_too_long">Название не длиннее 50 символов</string>
     <string name="topic_error_duplicate_name">Тематика с таким названием уже есть</string>

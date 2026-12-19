@@ -21,5 +21,9 @@ class NotificationChannelStartupTest {
 
         assertNotNull(channel)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+
+        val alarmChannel = notificationManager.getNotificationChannel(ALARM_CHANNEL_ID)
+        assertNotNull(alarmChannel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, alarmChannel.importance)
     }
 }

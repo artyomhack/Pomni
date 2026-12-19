@@ -297,6 +297,13 @@ fun PomniApp(container: AppContainer) {
                     topics = topics,
                     bottomBar = bottomNav,
                     zone = container.zone,
+                    onPlannedClick = { id ->
+                        voiceViewModel.cancelRecognition()
+                        pendingVoiceText = ""
+                        editReminderId = id
+                        editSession += 1
+                        editOpen = true
+                    },
                 )
             }
         }

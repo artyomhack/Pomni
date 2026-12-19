@@ -15,23 +15,30 @@ class ReminderRescheduler(
     suspend fun rescheduleAll() {
         val now = clock.millis()
         for (reminder in repository.getActiveReminders()) {
+            // Перечитываем: пока шёл reschedule, напоминание могли выполнить или удалить
+            // (например, старт приложения совпал с действием «Выполнено» из уведомления).
+            val current = repository.getReminder(reminder.id) ?: continue
+            if (current.isCompleted) {
+                scheduler.cancel(current.id)
+                continue
+            }
             when {
-                reminder.dueAtUtc > now -> scheduler.schedule(reminder)
-                reminder.recurrence != Recurrence.NONE -> {
+                current.dueAtUtc > now -> scheduler.schedule(current)
+                current.recurrence != Recurrence.NONE -> {
                     var next = RecurrenceCalculator.next(
-                        reminder.dueAtUtc,
-                        reminder.recurrence,
-                        reminder.repeatDays,
+                        current.dueAtUtc,
+                        current.recurrence,
+                        current.repeatDays,
                         zone,
                     )
                     while (next <= now) {
-                        next = RecurrenceCalculator.next(next, reminder.recurrence, reminder.repeatDays, zone)
+                        next = RecurrenceCalculator.next(next, current.recurrence, current.repeatDays, zone)
                     }
-                    val updated = reminder.copy(dueAtUtc = next)
+                    val updated = current.copy(dueAtUtc = next)
                     repository.updateReminder(updated)
                     scheduler.schedule(updated)
                 }
-                else -> scheduler.cancel(reminder.id)
+                else -> scheduler.cancel(current.id)
             }
         }
     }

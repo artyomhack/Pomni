@@ -2,6 +2,10 @@ package com.pomni.app.testutil
 
 import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.TOPIC_NAME_MAX_LENGTH
+import com.pomni.app.data.TopicColorKeys
+import com.pomni.app.data.TopicIconKeys
+import com.pomni.app.data.TopicSaveResult
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
@@ -24,11 +28,13 @@ class FakeReminderRepository(
         val recurrence: Recurrence,
         val repeatDays: Set<DayOfWeek>,
         val requirePhotoConfirmation: Boolean,
+        val alarmEnabled: Boolean = false,
     )
 
     private val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     private val topics = MutableStateFlow<List<Topic>>(emptyList())
     private var nextReminderId = 1L
+    private var nextTopicId = 1L
 
     val createCalls = mutableListOf<CreateCall>()
     val updateCalls = mutableListOf<Reminder>()
@@ -47,7 +53,10 @@ class FakeReminderRepository(
 
     fun seedTopics(vararg items: Topic) {
         topics.value = items.toList()
+        nextTopicId = (items.maxOfOrNull { it.id } ?: 0L) + 1
     }
+
+    fun currentTopics(): List<Topic> = topics.value
 
     fun currentReminders(): List<Reminder> = reminders.value
 
@@ -71,8 +80,9 @@ class FakeReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean,
     ): Long {
-        createCalls += CreateCall(text, dueAtUtc, urgency, topicId, recurrence, repeatDays, requirePhotoConfirmation)
+        createCalls += CreateCall(text, dueAtUtc, urgency, topicId, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled)
         val id = nextReminderId++
         reminders.value = reminders.value + Reminder(
             id = id,
@@ -83,6 +93,7 @@ class FakeReminderRepository(
             recurrence = recurrence,
             repeatDays = repeatDays,
             requirePhotoConfirmation = requirePhotoConfirmation,
+            alarmEnabled = alarmEnabled,
             createdAtUtc = clock.millis(),
         )
         return id
@@ -135,7 +146,74 @@ class FakeReminderRepository(
         return topics.value.firstOrNull { it.name == trimmed }?.id ?: nextCreatedTopicId
     }
 
+    override suspend fun createTopic(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult {
+        val trimmed = name.trim()
+        validateTopic(trimmed, iconKey, colorKey, customIconPath, excludeId = null)?.let { return it }
+        val id = nextTopicId++
+        topics.value = topics.value + Topic(
+            id = id,
+            name = trimmed,
+            createdAtUtc = clock.millis(),
+            iconKey = iconKey,
+            colorKey = colorKey,
+            customIconPath = if (iconKey == TopicIconKeys.CUSTOM) customIconPath else null,
+        )
+        return TopicSaveResult.Saved(id)
+    }
+
+    override suspend fun updateTopic(
+        id: Long,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult {
+        val current = topics.value.firstOrNull { it.id == id } ?: return TopicSaveResult.NotFound
+        val trimmed = name.trim()
+        validateTopic(trimmed, iconKey, colorKey, customIconPath, excludeId = id)?.let { return it }
+        topics.value = topics.value.map {
+            if (it.id == id) {
+                current.copy(
+                    name = trimmed,
+                    iconKey = iconKey,
+                    colorKey = colorKey,
+                    customIconPath = if (iconKey == TopicIconKeys.CUSTOM) customIconPath else null,
+                )
+            } else {
+                it
+            }
+        }
+        return TopicSaveResult.Saved(id)
+    }
+
+    override suspend fun deleteTopic(id: Long) {
+        topics.value = topics.value.filterNot { it.id == id }
+        reminders.value = reminders.value.map { if (it.topicId == id) it.copy(topicId = null) else it }
+    }
+
     override suspend fun ensureDefaultTopics() {
         ensureDefaultTopicsCalled = true
+    }
+
+    private fun validateTopic(
+        trimmedName: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+        excludeId: Long?,
+    ): TopicSaveResult? {
+        if (trimmedName.isEmpty()) return TopicSaveResult.EmptyName
+        if (trimmedName.length > TOPIC_NAME_MAX_LENGTH) return TopicSaveResult.NameTooLong
+        val existing = topics.value.firstOrNull { it.name.equals(trimmedName, ignoreCase = true) }
+        if (existing != null && existing.id != excludeId) return TopicSaveResult.DuplicateName
+        if (iconKey !in TopicIconKeys.ALL) return TopicSaveResult.InvalidIcon
+        if (iconKey == TopicIconKeys.CUSTOM && customIconPath.isNullOrBlank()) return TopicSaveResult.InvalidIcon
+        if (colorKey !in TopicColorKeys.ALL) return TopicSaveResult.InvalidColor
+        return null
     }
 }

@@ -33,6 +33,7 @@ class LocalReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean,
     ): Long = reminderDao.insert(
         Reminder(
             text = text,
@@ -42,6 +43,7 @@ class LocalReminderRepository(
             recurrence = recurrence,
             repeatDays = if (recurrence == Recurrence.CUSTOM_DAYS) repeatDays else emptySet(),
             requirePhotoConfirmation = requirePhotoConfirmation,
+            alarmEnabled = alarmEnabled,
             createdAtUtc = clock.millis(),
         ),
     )
@@ -105,10 +107,84 @@ class LocalReminderRepository(
             ?: error("Не удалось создать тему \"$trimmed\"")
     }
 
+    override suspend fun createTopic(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult {
+        val trimmed = name.trim()
+        validateTopic(trimmed, iconKey, colorKey, customIconPath, excludeId = null)?.let { return it }
+        val normalizedCustomPath = if (iconKey == TopicIconKeys.CUSTOM) customIconPath else null
+        val insertedId = topicDao.insert(
+            Topic(
+                name = trimmed,
+                createdAtUtc = clock.millis(),
+                iconKey = iconKey,
+                colorKey = colorKey,
+                customIconPath = normalizedCustomPath,
+            ),
+        )
+        if (insertedId <= 0) return TopicSaveResult.DuplicateName
+        return TopicSaveResult.Saved(insertedId)
+    }
+
+    override suspend fun updateTopic(
+        id: Long,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult {
+        val current = topicDao.getById(id) ?: return TopicSaveResult.NotFound
+        val trimmed = name.trim()
+        validateTopic(trimmed, iconKey, colorKey, customIconPath, excludeId = id)?.let { return it }
+        val normalizedCustomPath = if (iconKey == TopicIconKeys.CUSTOM) customIconPath else null
+        topicDao.update(
+            current.copy(
+                name = trimmed,
+                iconKey = iconKey,
+                colorKey = colorKey,
+                customIconPath = normalizedCustomPath,
+            ),
+        )
+        return TopicSaveResult.Saved(id)
+    }
+
+    override suspend fun deleteTopic(id: Long) {
+        topicDao.deleteById(id)
+    }
+
+    private suspend fun validateTopic(
+        trimmedName: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+        excludeId: Long?,
+    ): TopicSaveResult? {
+        if (trimmedName.isEmpty()) return TopicSaveResult.EmptyName
+        if (trimmedName.length > TOPIC_NAME_MAX_LENGTH) return TopicSaveResult.NameTooLong
+        val existing = topicDao.findByNameIgnoreCase(trimmedName)
+        if (existing != null && existing.id != excludeId) return TopicSaveResult.DuplicateName
+        if (iconKey !in TopicIconKeys.ALL) return TopicSaveResult.InvalidIcon
+        if (iconKey == TopicIconKeys.CUSTOM && customIconPath.isNullOrBlank()) {
+            return TopicSaveResult.InvalidIcon
+        }
+        if (colorKey !in TopicColorKeys.ALL) return TopicSaveResult.InvalidColor
+        return null
+    }
+
     override suspend fun ensureDefaultTopics() {
-        for (name in DefaultTopics.NAMES) {
-            if (topicDao.findByName(name) == null) {
-                topicDao.insert(Topic(name = name, createdAtUtc = clock.millis()))
+        for (topic in DefaultTopics.ALL) {
+            if (topicDao.findByName(topic.name) == null) {
+                topicDao.insert(
+                    Topic(
+                        name = topic.name,
+                        createdAtUtc = clock.millis(),
+                        iconKey = topic.iconKey,
+                        colorKey = topic.colorKey,
+                    ),
+                )
             }
         }
     }

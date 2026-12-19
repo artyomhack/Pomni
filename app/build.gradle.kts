@@ -84,6 +84,9 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
 
+  // T-4: рендер пользовательских SVG-иконок тематик (утверждено человеком 2026-12-19)
+  implementation("com.caverock:androidsvg-aar:1.4")
+
   // Unit tests
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

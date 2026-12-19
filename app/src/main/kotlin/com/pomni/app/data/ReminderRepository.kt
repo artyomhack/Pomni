@@ -26,6 +26,7 @@ interface ReminderRepository {
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean = false,
     ): Long
 
     suspend fun updateReminder(reminder: Reminder)
@@ -39,6 +40,23 @@ interface ReminderRepository {
     suspend fun deleteReminder(id: Long)
 
     suspend fun getOrCreateTopic(name: String): Long
+
+    suspend fun createTopic(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult
+
+    suspend fun updateTopic(
+        id: Long,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult
+
+    suspend fun deleteTopic(id: Long)
 
     suspend fun ensureDefaultTopics()
 }

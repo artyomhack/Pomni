@@ -1,7 +1,6 @@
 package com.pomni.app.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -104,7 +103,9 @@ val PomniShapes: Shapes = Shapes(
 
 @Composable
 fun PomniTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    // Приложение всегда использует светлую палитру Pomni (бежевый фон, белые карточки, тёмный
+    // текст) независимо от системной тёмной темы — прежний стиль приложения.
+    darkTheme: Boolean = false,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {

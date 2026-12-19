@@ -1,4 +1,14 @@
 package com.pomni.app.ui.list
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.Spacer
+import com.pomni.app.ui.personalization.TopicColors
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -11,6 +21,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +45,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +77,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
@@ -71,8 +85,11 @@ import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
+import com.pomni.app.ui.TopicAvatar
+import com.pomni.app.ui.TopicChip
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
+import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,11 +97,13 @@ import java.time.format.DateTimeFormatter
 
 private const val NO_REMINDER_ID = 0L
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderListScreen(
     viewModel: ReminderListViewModel,
     voiceViewModel: VoiceInputViewModel,
     photoStore: PhotoStore,
+    iconStore: TopicIconStorage,
     topics: List<Topic>,
     canScheduleExact: Boolean,
     notificationsEnabled: Boolean,
@@ -94,11 +113,15 @@ fun ReminderListScreen(
     onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
+    onPersonalizationClick: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val topicNames = remember(topics) { topics.associate { it.id to it.name } }
+    val topicById = remember(topics) { topics.associateBy { it.id } }
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember(zone) { LocalDate.now(zone) }
+    var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -227,13 +250,33 @@ fun ReminderListScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 12.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onPersonalizationClick,
+                    modifier = Modifier.testTag("personalization_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_personalization),
+                        contentDescription = stringResource(R.string.personalization_open),
+                    )
+                }
+            }
 
-            DateStripRow(active = state.active)
+            DateStripRow(
+                active = state.active,
+                selectedDay = state.filter.selectedDay,
+                onDayClick = viewModel::toggleDay,
+            )
 
             Row(
                 modifier = Modifier
@@ -249,60 +292,91 @@ fun ReminderListScreen(
                 Switch(
                     checked = state.showCompleted,
                     onCheckedChange = viewModel::setShowCompleted,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surface,
+                        uncheckedBorderColor = Color.Transparent,
+                    ),
                     modifier = Modifier.testTag("show_completed_switch"),
                 )
             }
 
-            if (!canScheduleExact) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val activeCount = state.filter.selectedTopicIds.size + state.filter.selectedUrgencies.size
+                TextButton(
+                    onClick = { filterSheetOpen = true },
+                    modifier = Modifier.testTag("filter_button"),
                 ) {
-                    Text(
-                        text = stringResource(R.string.exact_alarm_warning),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("exact_alarm_warning"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_filter),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
                     )
-                    TextButton(
-                        onClick = onRequestExactAlarmPermission,
-                        modifier = Modifier.testTag("exact_alarm_grant_button"),
-                    ) {
-                        Text(stringResource(R.string.exact_alarm_grant))
-                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (activeCount > 0) {
+                            "${stringResource(R.string.filters_title)} ($activeCount)"
+                        } else {
+                            stringResource(R.string.filters_title)
+                        },
+                    )
                 }
-            }
-            if (!notificationsEnabled) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.notifications_disabled_hint),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("notifications_disabled_hint"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                if (state.filter.isActive) {
                     TextButton(
-                        onClick = onOpenNotificationSettings,
-                        modifier = Modifier.testTag("notifications_settings_button"),
+                        onClick = viewModel::clearFilters,
+                        modifier = Modifier.testTag("filter_reset"),
                     ) {
-                        Text(stringResource(R.string.notifications_settings))
+                        Text(stringResource(R.string.filters_reset))
                     }
                 }
             }
 
-            val showEmpty = state.active.isEmpty() &&
+            if (!canScheduleExact) {
+                PermissionBanner(
+                    title = stringResource(R.string.exact_alarm_title),
+                    description = stringResource(R.string.exact_alarm_warning),
+                    actionLabel = stringResource(R.string.exact_alarm_grant),
+                    onAction = onRequestExactAlarmPermission,
+                    descriptionTag = "exact_alarm_warning",
+                    actionTag = "exact_alarm_grant_button",
+                )
+            }
+            if (!notificationsEnabled) {
+                PermissionBanner(
+                    title = stringResource(R.string.notifications_disabled_title),
+                    description = stringResource(R.string.notifications_disabled_hint),
+                    actionLabel = stringResource(R.string.notifications_settings),
+                    onAction = onOpenNotificationSettings,
+                    descriptionTag = "notifications_disabled_hint",
+                    actionTag = "notifications_settings_button",
+                )
+            }
+
+            val filteredActive = remember(state.active, state.filter, zone) {
+                filterReminders(state.active, state.filter, zone)
+            }
+            val filteredCompleted = remember(state.completed, state.filter, zone) {
+                filterReminders(state.completed, state.filter, zone)
+            }
+            val completedGroups = remember(filteredCompleted, zone) {
+                groupCompletedByDay(filteredCompleted, zone)
+            }
+            val todayLabel = stringResource(R.string.completed_today)
+            val yesterdayLabel = stringResource(R.string.completed_yesterday)
+            val dataEmpty = state.active.isEmpty() &&
                 !(state.showCompleted && state.completed.isNotEmpty())
-            if (showEmpty) {
+            val filteredEmpty = state.filter.isActive &&
+                filteredActive.isEmpty() &&
+                !(state.showCompleted && filteredCompleted.isNotEmpty())
+            if (dataEmpty) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -315,6 +389,19 @@ fun ReminderListScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
+            } else if (filteredEmpty) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.empty_filter_state),
+                        modifier = Modifier.testTag("empty_filter_state"),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -322,33 +409,170 @@ fun ReminderListScreen(
                         .testTag("reminder_list"),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                 ) {
-                    items(state.active, key = { "active-${it.id}" }) { reminder ->
+                    items(filteredActive, key = { "active-${it.id}" }) { reminder ->
                         ReminderListItem(
                             reminder = reminder,
-                            topicName = reminder.topicId?.let { topicNames[it] },
+                            topic = reminder.topicId?.let { topicById[it] },
+                            iconStore = iconStore,
                             busy = reminder.id == photoBusyReminderId,
                             onCompleteClick = { onCompleteClick(reminder) },
                             onClick = { onReminderClick(reminder.id) },
                         )
                     }
-                    if (state.showCompleted && state.completed.isNotEmpty()) {
-                        item(key = "completed-header") {
-                            Text(
-                                text = stringResource(R.string.completed_section),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
+                    if (state.showCompleted && completedGroups.isNotEmpty()) {
+                        completedGroups.forEach { group ->
+                            val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(group.day)
+                            val headerLabel = when (group.day) {
+                                today -> todayLabel
+                                today.minusDays(1) -> yesterdayLabel
+                                else -> DateTimeFormatter.ofPattern("dd.MM.yyyy").format(group.day)
+                            }
+                            item(key = "completed-header-$dayTag") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .testTag("completed_day_header_$dayTag"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = headerLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = group.reminders.size.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            items(group.reminders, key = { "completed-${it.id}" }) { reminder ->
+                                ReminderListItem(
+                                    reminder = reminder,
+                                    topic = reminder.topicId?.let { topicById[it] },
+                                    iconStore = iconStore,
+                                    busy = reminder.id == photoBusyReminderId,
+                                    onCompleteClick = { onCompleteClick(reminder) },
+                                    onClick = { onReminderClick(reminder.id) },
+                                )
+                            }
                         }
-                        items(state.completed, key = { "completed-${it.id}" }) { reminder ->
-                            ReminderListItem(
-                                reminder = reminder,
-                                topicName = reminder.topicId?.let { topicNames[it] },
-                                busy = reminder.id == photoBusyReminderId,
-                                onCompleteClick = { onCompleteClick(reminder) },
-                                onClick = { onReminderClick(reminder.id) },
+                    }
+                }
+            }
+        }
+    }
+
+    if (filterSheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { filterSheetOpen = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .testTag("filter_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.filters_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.filter.isActive) {
+                        TextButton(
+                            onClick = viewModel::clearFilters,
+                            modifier = Modifier.testTag("filter_reset"),
+                        ) {
+                            Text(stringResource(R.string.filters_reset))
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.filters_urgency_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Urgency.entries.forEach { urgency ->
+                        val selected = urgency in state.filter.selectedUrgencies
+                        val spec = UrgencyColors.spec(urgency)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.toggleUrgency(urgency) },
+                            label = { Text(stringResource(urgencyLabelRes(urgency))) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = spec.container,
+                                selectedLabelColor = spec.content,
+                            ),
+                            modifier = Modifier.testTag("filter_urgency_${urgency.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.filters_topics_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (topics.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.filters_no_topics),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        topics.forEach { topic ->
+                            val selected = topic.id in state.filter.selectedTopicIds
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.toggleTopic(topic.id) },
+                                label = { Text(topic.name) },
+                                leadingIcon = {
+                                    TopicAvatar(
+                                        iconKey = topic.iconKey,
+                                        colorKey = topic.colorKey,
+                                        customIconPath = topic.customIconPath,
+                                        iconStore = iconStore,
+                                        size = 20.dp,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = TopicColors.container(topic.colorKey),
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                modifier = Modifier.testTag("filter_topic_${topic.id}"),
                             )
                         }
                     }
+                }
+                Button(
+                    onClick = { filterSheetOpen = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("filter_done"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text(stringResource(R.string.filters_done), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -369,7 +593,11 @@ fun ReminderListScreen(
 }
 
 @Composable
-private fun DateStripRow(active: List<Reminder>) {
+private fun DateStripRow(
+    active: List<Reminder>,
+    selectedDay: LocalDate?,
+    onDayClick: (LocalDate) -> Unit,
+) {
     val today = remember { LocalDate.now() }
     val days = remember(today) { dateStripDays(today, DATE_STRIP_DEFAULT_DAYS) }
     val counts = remember(active, today) { activeCountByDay(active, ZoneId.systemDefault()) }
@@ -384,21 +612,37 @@ private fun DateStripRow(active: List<Reminder>) {
             DateStripDay(
                 day = day,
                 isToday = day == today,
+                isSelected = day == selectedDay,
                 activeCount = counts[day] ?: 0,
+                onClick = { onDayClick(day) },
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DateStripDay(day: LocalDate, isToday: Boolean, activeCount: Int) {
-    val container = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val content = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+private fun DateStripDay(
+    day: LocalDate,
+    isToday: Boolean,
+    isSelected: Boolean,
+    activeCount: Int,
+    onClick: () -> Unit,
+) {
+    val darkSelected = isSelected && !isToday
+    val container = when {
+        isToday -> MaterialTheme.colorScheme.outline
+        isSelected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val content = if (darkSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
+    val shape = RoundedCornerShape(percent = 50)
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(shape)
             .background(container)
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("date_strip_day_$dayTag"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -414,12 +658,12 @@ private fun DateStripDay(day: LocalDate, isToday: Boolean, activeCount: Int) {
             color = content,
         )
         if (activeCount > 0) {
-            val badgeContainer = if (isToday) {
+            val badgeContainer = if (darkSelected) {
                 MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.primary
             }
-            val badgeContent = if (isToday) {
+            val badgeContent = if (darkSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onPrimary
@@ -444,18 +688,81 @@ private fun DateStripDay(day: LocalDate, isToday: Boolean, activeCount: Int) {
 }
 
 @Composable
+private fun PermissionBanner(
+    title: String,
+    description: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    descriptionTag: String,
+    actionTag: String,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_notification),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(descriptionTag),
+                )
+            }
+            Button(
+                onClick = onAction,
+                modifier = Modifier.testTag(actionTag),
+                shape = RoundedCornerShape(percent = 50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReminderListItem(
     reminder: Reminder,
-    topicName: String?,
+    topic: Topic?,
+    iconStore: TopicIconStorage,
     busy: Boolean,
     onCompleteClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     val overdue = !reminder.isCompleted && reminder.dueAtUtc < System.currentTimeMillis()
-    val meta = buildList {
-        add(formatDueAt(reminder.dueAtUtc))
-        if (topicName != null) add(topicName)
-    }.joinToString(" · ")
+    val meta = formatDueAt(reminder.dueAtUtc)
 
     Card(
         modifier = Modifier
@@ -511,7 +818,12 @@ private fun ReminderListItem(
                     StatusPill(
                         label = stringResource(urgencyLabelRes(reminder.urgency)),
                         emphasized = reminder.urgency == Urgency.URGENT,
+                        containerColor = UrgencyColors.container(reminder.urgency),
+                        contentColor = UrgencyColors.content(reminder.urgency),
                     )
+                    if (topic != null) {
+                        TopicChip(topic = topic, iconStore = iconStore)
+                    }
                     if (reminder.isCompleted) {
                         StatusPill(
                             label = stringResource(R.string.status_completed),
@@ -563,9 +875,14 @@ private fun RecordingWaves(modifier: Modifier = Modifier, color: Color) {
 }
 
 @Composable
-private fun StatusPill(label: String, emphasized: Boolean) {
-    val container = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun StatusPill(
+    label: String,
+    emphasized: Boolean,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+) {
+    val container = containerColor ?: if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val content = contentColor ?: if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,

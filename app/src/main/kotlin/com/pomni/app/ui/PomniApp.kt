@@ -70,6 +70,8 @@ import com.pomni.app.ui.edit.ReminderEditViewModel
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
 import com.pomni.app.ui.list.VoiceInputViewModel
+import com.pomni.app.ui.personalization.PersonalizationScreen
+import com.pomni.app.ui.personalization.PersonalizationViewModel
 import kotlinx.coroutines.launch
 
 private const val NO_REMINDER_ID = 0L
@@ -83,6 +85,7 @@ fun PomniApp(container: AppContainer) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editOpen by rememberSaveable { mutableStateOf(false) }
+    var personalizationOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
     var pendingVoiceText by rememberSaveable { mutableStateOf("") }
@@ -96,6 +99,11 @@ fun PomniApp(container: AppContainer) {
     val calendarViewModel: CalendarViewModel = viewModel(
         factory = viewModelFactory {
             initializer { CalendarViewModel(container.repository, container.clock, container.zone) }
+        },
+    )
+    val personalizationViewModel: PersonalizationViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { PersonalizationViewModel(container.repository, container.topicIconStore) }
         },
     )
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
@@ -235,7 +243,7 @@ fun PomniApp(container: AppContainer) {
         runCatching { context.startActivity(intent) }
     }
 
-    if (!editOpen) {
+    if (!editOpen && !personalizationOpen) {
         val topicsFlow = remember(container) { container.repository.observeTopics() }
         val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
         val bottomNav: @Composable () -> Unit = {
@@ -252,6 +260,7 @@ fun PomniApp(container: AppContainer) {
                     viewModel = listViewModel,
                     voiceViewModel = voiceViewModel,
                     photoStore = container.photoStore,
+                    iconStore = container.topicIconStore,
                     topics = topics,
                     canScheduleExact = canScheduleExact,
                     notificationsEnabled = notificationsEnabled,
@@ -273,6 +282,10 @@ fun PomniApp(container: AppContainer) {
                         editSession += 1
                         editOpen = true
                     },
+                    onPersonalizationClick = {
+                        voiceViewModel.cancelRecognition()
+                        personalizationOpen = true
+                    },
                 )
             }
             AppTab.CALENDAR -> {
@@ -280,12 +293,26 @@ fun PomniApp(container: AppContainer) {
                 CalendarScreen(
                     viewModel = calendarViewModel,
                     photoStore = container.photoStore,
+                    iconStore = container.topicIconStore,
                     topics = topics,
                     bottomBar = bottomNav,
                     zone = container.zone,
+                    onPlannedClick = { id ->
+                        voiceViewModel.cancelRecognition()
+                        pendingVoiceText = ""
+                        editReminderId = id
+                        editSession += 1
+                        editOpen = true
+                    },
                 )
             }
         }
+    } else if (personalizationOpen) {
+        PersonalizationScreen(
+            viewModel = personalizationViewModel,
+            iconStore = container.topicIconStore,
+            onBack = { personalizationOpen = false },
+        )
     } else {
         BackHandler {
             editOpen = false
@@ -398,6 +425,7 @@ private fun ReminderEditRoute(
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
+                iconStore = container.topicIconStore,
                 onDone = onDone,
             )
         } else {

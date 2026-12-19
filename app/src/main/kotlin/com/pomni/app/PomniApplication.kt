@@ -6,7 +6,9 @@ import androidx.room.Room
 import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.TopicIconStore
 import com.pomni.app.data.db.MIGRATION_1_2
+import com.pomni.app.data.db.MIGRATION_2_3
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
@@ -59,6 +61,8 @@ class AppContainer(application: Application) {
 
     val networkMonitor: NetworkMonitor = AndroidNetworkMonitor(application)
 
+    val topicIconStore: TopicIconStore = TopicIconStore(application)
+
     val localRepository: ReminderRepository =
         LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)
 
@@ -75,5 +79,5 @@ class AppContainer(application: Application) {
 /** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
 internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
     Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()

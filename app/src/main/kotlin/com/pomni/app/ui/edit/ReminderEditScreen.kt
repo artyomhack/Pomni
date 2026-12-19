@@ -1,4 +1,7 @@
 package com.pomni.app.ui.edit
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,8 +34,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
@@ -52,18 +57,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Urgency
-import com.pomni.app.ui.DATE_STRIP_EXTEND_DAYS
+import com.pomni.app.ui.TopicAvatar
 import com.pomni.app.ui.dayLabelRes
-import com.pomni.app.ui.extendDateStrip
+import com.pomni.app.ui.theme.UrgencyColors
+import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.Clock
@@ -79,6 +90,7 @@ import java.util.Locale
 @Composable
 fun ReminderEditScreen(
     viewModel: ReminderEditViewModel,
+    iconStore: TopicIconStorage,
     onDone: (saved: Boolean) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -141,21 +153,10 @@ fun ReminderEditScreen(
         }
     }
 
-    var extraStripDays by rememberSaveable { mutableIntStateOf(0) }
-    val baseStrip = remember(today, selectedDate) { initialDateStrip(today, selectedDate) }
-    val strip = remember(baseStrip, extraStripDays) {
-        if (extraStripDays > 0) extendDateStrip(baseStrip, extraStripDays) else baseStrip
-    }
-
-    val dayTagFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
-    val slotTagFormatter = remember { DateTimeFormatter.ofPattern("HHmm", Locale.ROOT) }
-    val slotLabelFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
-    val slots = remember { timeSlots() }
-    val timeListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = remember {
-            slots.indexOfFirst { it == selectedTime }.coerceAtLeast(0)
-        },
-    )
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault()) }
+    val density = LocalDensity.current
+    val popupOffset = remember(density) { IntOffset(0, with(density) { 56.dp.roundToPx() }) }
 
     val textFieldLabel = "${stringResource(R.string.text_field_label)} ${stringResource(R.string.required_mark)}"
     val dueFieldLabel = "${stringResource(R.string.due_field_label)} ${stringResource(R.string.required_mark)}"
@@ -177,13 +178,32 @@ fun ReminderEditScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
-            Text(
-                text = stringResource(
-                    if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
-                ),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
+                    ),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.reminderId != null) {
+                    IconButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier.testTag("delete_button"),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(R.string.delete),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -208,77 +228,57 @@ fun ReminderEditScreen(
                 )
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
-                LazyRow(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("date_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .testTag("due_row"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    items(strip, key = { "day-${it.toEpochDay()}" }) { day ->
-                        val selected = day == selectedDate
-                        PillCard(
-                            selected = selected,
-                            onClick = {
-                                selectedEpochDay = day.toEpochDay()
-                                hasUserSelection = true
-                                viewModel.onDueAtChange(dueAtMillis(day, selectedTime, zone))
-                            },
-                            modifier = Modifier.testTag("date_strip_day_${dayTagFormatter.format(day)}"),
-                        ) {
-                            Text(
-                                text = stringResource(dayLabelRes(day.dayOfWeek)),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = pillContentColor(selected),
-                            )
-                            Text(
-                                text = day.dayOfMonth.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = pillContentColor(selected),
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(96.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { showDatePicker = true }
+                            .testTag("date_field"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = selectedDate.format(dateFormatter),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
-                    item(key = "more") {
-                        PillCard(
-                            selected = false,
-                            onClick = { extraStripDays += DATE_STRIP_EXTEND_DAYS },
-                            modifier = Modifier.testTag("date_strip_more"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.date_strip_more),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = pillContentColor(selected = false),
-                            )
-                        }
-                    }
-                }
-                LazyRow(
-                    state = timeListState,
-                    flingBehavior = rememberSnapFlingBehavior(
-                        lazyListState = timeListState,
-                        snapPosition = SnapPosition.Center,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("time_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(slots, key = { it.toSecondOfDay() }) { slot ->
-                        val selected = slot == selectedTime
-                        PillCard(
-                            selected = selected,
-                            onClick = {
-                                selectedMinuteOfDay = slot.hour * 60 + slot.minute
+                    Row(
+                        modifier = Modifier.testTag("time_wheels"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WheelColumn(
+                            values = hours24(),
+                            selected = selectedTime.hour,
+                            onSelect = { hour ->
+                                selectedMinuteOfDay = combineHourMinute(hour, selectedTime.minute)
                                 hasUserSelection = true
-                                viewModel.onDueAtChange(dueAtMillis(selectedDate, slot, zone))
+                                viewModel.onDueAtChange(
+                                    dueAtMillis(selectedDate, LocalTime.of(hour, selectedTime.minute), zone),
+                                )
                             },
-                            modifier = Modifier.testTag("time_slot_${slotTagFormatter.format(slot)}"),
-                        ) {
-                            Text(
-                                text = slot.format(slotLabelFormatter),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = pillContentColor(selected),
-                            )
-                        }
+                            tagPrefix = "time_hour_",
+                        )
+                        WheelColumn(
+                            values = minutes60(),
+                            selected = selectedTime.minute,
+                            onSelect = { minute ->
+                                selectedMinuteOfDay = combineHourMinute(selectedTime.hour, minute)
+                                hasUserSelection = true
+                                viewModel.onDueAtChange(
+                                    dueAtMillis(selectedDate, LocalTime.of(selectedTime.hour, minute), zone),
+                                )
+                            },
+                            tagPrefix = "time_minute_",
+                        )
                     }
                 }
                 state.dueAtError?.let { error ->
@@ -292,11 +292,17 @@ fun ReminderEditScreen(
                 Text(text = stringResource(R.string.urgency_title), style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Urgency.entries.forEach { urgency ->
+                        val urgencySpec = UrgencyColors.spec(urgency)
                         FilterChip(
                             selected = state.urgency == urgency,
                             onClick = { viewModel.onUrgencyChange(urgency) },
                             label = { Text(stringResource(urgencyLabelRes(urgency))) },
-                            colors = chipColors,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = urgencySpec.container,
+                                selectedLabelColor = urgencySpec.content,
+                            ),
                             modifier = Modifier.testTag("urgency_option_${urgency.name.lowercase()}"),
                         )
                     }
@@ -310,15 +316,48 @@ fun ReminderEditScreen(
                         onClick = { expanded = true },
                         modifier = Modifier.testTag("recurrence_selector"),
                     )
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        Recurrence.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(recurrenceLabelRes(option))) },
-                                onClick = {
-                                    viewModel.onRecurrenceChange(option)
-                                    expanded = false
-                                },
-                            )
+                    if (expanded) {
+                        ModalBottomSheet(
+                            onDismissRequest = { expanded = false },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 24.dp)
+                                    .testTag("recurrence_popup"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.recurrence_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                )
+                                Recurrence.entries.forEach { option ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("recurrence_option_${option.name.lowercase()}")
+                                            .clickable {
+                                                viewModel.onRecurrenceChange(option)
+                                                expanded = false
+                                            }
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(recurrenceLabelRes(option)),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (state.recurrence == option) {
+                                            Text(
+                                                text = stringResource(R.string.topic_color_check),
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -344,45 +383,109 @@ fun ReminderEditScreen(
                 }
 
                 Text(text = stringResource(R.string.topic_title), style = MaterialTheme.typography.titleSmall)
-                val selectedTopicName = state.topics.firstOrNull { it.id == state.topicId }?.name
-                Box {
-                    var expanded by remember { mutableStateOf(false) }
-                    FormFieldButton(
-                        text = selectedTopicName ?: stringResource(R.string.topic_none),
-                        onClick = { expanded = true },
-                        modifier = Modifier.testTag("topic_selector"),
-                    )
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.topic_none)) },
-                            onClick = {
-                                viewModel.onTopicSelect(null)
-                                expanded = false
-                            },
-                        )
-                        state.topics.forEach { topic ->
-                            DropdownMenuItem(
-                                text = { Text(topic.name) },
-                                onClick = {
-                                    viewModel.onTopicSelect(topic.id)
-                                    expanded = false
-                                },
+                val selectedTopic = state.topics.firstOrNull { it.id == state.topicId }
+                var topicSheetOpen by remember { mutableStateOf(false) }
+                FormFieldButton(
+                    text = selectedTopic?.name ?: stringResource(R.string.topic_none),
+                    onClick = { topicSheetOpen = true },
+                    modifier = Modifier.testTag("topic_selector"),
+                )
+                if (topicSheetOpen) {
+                    ModalBottomSheet(
+                        onDismissRequest = { topicSheetOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 24.dp)
+                                .testTag("topic_popup"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.topic_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("topic_none_option")
+                                    .clickable {
+                                        viewModel.onTopicSelect(null)
+                                        topicSheetOpen = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.topic_none),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.topicId == null) {
+                                    Text(
+                                        text = stringResource(R.string.topic_color_check),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
+                            }
+                            state.topics.forEach { topic ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("topic_option_${topic.id}")
+                                        .clickable {
+                                            viewModel.onTopicSelect(topic.id)
+                                            topicSheetOpen = false
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TopicAvatar(
+                                        iconKey = topic.iconKey,
+                                        colorKey = topic.colorKey,
+                                        customIconPath = topic.customIconPath,
+                                        iconStore = iconStore,
+                                        size = 28.dp,
+                                    )
+                                    Text(
+                                        text = topic.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 10.dp),
+                                    )
+                                    if (state.topicId == topic.id) {
+                                        Text(
+                                            text = stringResource(R.string.topic_color_check),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                if (selectedTopicName != null) {
+                if (selectedTopic != null) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(start = 12.dp, end = 4.dp),
+                            .background(TopicColors.container(selectedTopic.colorKey))
+                            .padding(start = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        TopicAvatar(
+                            iconKey = selectedTopic.iconKey,
+                            colorKey = selectedTopic.colorKey,
+                            customIconPath = selectedTopic.customIconPath,
+                            iconStore = iconStore,
+                            size = 24.dp,
+                        )
                         Text(
-                            text = selectedTopicName,
+                            text = selectedTopic.name,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                         Text(
                             text = stringResource(R.string.topic_clear_symbol),
@@ -397,16 +500,6 @@ fun ReminderEditScreen(
                         )
                     }
                 }
-                TextField(
-                    value = state.newTopicName,
-                    onValueChange = viewModel::onNewTopicNameChange,
-                    label = { Text(stringResource(R.string.topic_new_label)) },
-                    shape = MaterialTheme.shapes.medium,
-                    colors = pomniTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("topic_new_field"),
-                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -420,45 +513,67 @@ fun ReminderEditScreen(
                     Text(stringResource(R.string.require_photo_label))
                 }
 
-                Button(
-                    onClick = { viewModel.save() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("save_button"),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
+                    Checkbox(
+                        checked = state.alarmEnabled,
+                        onCheckedChange = viewModel::onAlarmChange,
+                        modifier = Modifier.testTag("alarm_checkbox"),
+                    )
+                    Text(stringResource(R.string.alarm_label))
                 }
 
-                TextButton(
-                    onClick = { onDone(false) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cancel_button"),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(stringResource(R.string.cancel))
-                }
-
-                if (state.reminderId != null) {
-                    TextButton(
-                        onClick = { showDeleteDialog = true },
+                    Button(
+                        onClick = { onDone(false) },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("delete_button"),
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("cancel_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
-                        Text(stringResource(R.string.delete))
+                        Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Button(
+                        onClick = { viewModel.save() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("save_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
+    }
+
+    if (showDatePicker) {
+        PomniDatePickerDialog(
+            initialDate = selectedDate,
+            today = today,
+            onSelect = { day ->
+                selectedEpochDay = day.toEpochDay()
+                hasUserSelection = true
+                viewModel.onDueAtChange(dueAtMillis(day, selectedTime, zone))
+                showDatePicker = false
+            },
+            onDismiss = { showDatePicker = false },
+        )
     }
 
     if (showDeleteDialog) {

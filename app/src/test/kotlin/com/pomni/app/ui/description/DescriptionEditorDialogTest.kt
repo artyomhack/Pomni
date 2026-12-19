@@ -1,0 +1,195 @@
+package com.pomni.app.ui.description
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.ui.theme.PomniTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DescriptionEditorDialogTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun setEditor(blocks: List<DescriptionBlock>) {
+        composeRule.setContent {
+            PomniTheme {
+                DescriptionEditorDialog(
+                    initialBlocks = blocks,
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+    }
+
+    private fun advanceDeletionDelay() {
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+    }
+
+    private fun focusField(tag: String) {
+        composeRule.onNodeWithTag(tag).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(tag).assertIsFocused()
+    }
+
+    @Test
+    fun `renders initial paragraph`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет")))
+        composeRule.onNodeWithTag("description_block_0").assertIsDisplayed()
+    }
+
+    @Test
+    fun `backspace on empty line keeps target field mounted and focuses it after pause`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        // Строка выше остаётся настоящим полем ввода (а не заменяется на Text),
+        // а фокус во время удержания остаётся на пустой строке — она получает повторы Backspace.
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+
+        advanceDeletionDelay()
+
+        // После отпускания пустая строка снизу удаляется, фокус переходит на строку выше,
+        // а курсор оказывается в конце текста — ввод продолжает строку.
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("description_block_0").performTextInput("!")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве!")
+    }
+
+    @Test
+    fun `held backspace deletes several chars from previous line then returns focus`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1").performKeyInput {
+            pressKey(Key.Backspace)
+            pressKey(Key.Backspace)
+            pressKey(Key.Backspace)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("При")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+
+        advanceDeletionDelay()
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `backspace deleting last char of previous line keeps single empty line focused`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("А"), DescriptionBlock.Paragraph("")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        // Строка выше исчезла; пустая строка становится первой и остаётся в фокусе.
+        composeRule.onNodeWithTag("description_block_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+
+        advanceDeletionDelay()
+
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_0").performTextInput("!")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("!")
+    }
+
+    @Test
+    fun `typing into empty line cancels pending deletion without stealing focus`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_1").performTextInput("!")
+        composeRule.waitForIdle()
+
+        advanceDeletionDelay()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве")
+        composeRule.onNodeWithTag("description_block_1").assertTextEquals("!")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+
+    @Test
+    fun `backspace at start of non-empty line merges into previous and keeps focus`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("мир")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1")
+            .performSemanticsAction(SemanticsActions.SetSelection) { it(0, 0, false) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приветмир")
+        composeRule.onNodeWithTag("description_block_0")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(6, 6)))
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `enter on first line creates and focuses second line`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет")))
+        focusField("description_block_0")
+        composeRule.onNodeWithTag("description_block_0").performKeyInput { pressKey(Key.Enter) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Привет")
+    }
+
+    @Test
+    fun `enter after backspace deletion still creates and focuses new line`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("")))
+        focusField("description_block_1")
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+        advanceDeletionDelay()
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_block_0").performKeyInput { pressKey(Key.Enter) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+
+    @Test
+    fun `add paragraph button creates and focuses new line`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет")))
+        focusField("description_block_0")
+        composeRule.onNodeWithTag("description_add_paragraph").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Привет")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+}

@@ -1,6 +1,9 @@
 package com.pomni.app.ui.list
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.Spacer
 import com.pomni.app.ui.personalization.TopicColors
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
@@ -94,7 +97,7 @@ import java.time.format.DateTimeFormatter
 
 private const val NO_REMINDER_ID = 0L
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderListScreen(
     viewModel: ReminderListViewModel,
@@ -118,6 +121,7 @@ fun ReminderListScreen(
     val topicById = remember(topics) { topics.associateBy { it.id } }
     val zone = remember { ZoneId.systemDefault() }
     val today = remember(zone) { LocalDate.now(zone) }
+    var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -300,52 +304,29 @@ fun ReminderListScreen(
                 )
             }
 
-            FlowRow(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                    .testTag("filters_row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 12.dp, vertical = 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                topics.forEach { topic ->
-                    val selected = topic.id in state.filter.selectedTopicIds
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.toggleTopic(topic.id) },
-                        label = { Text(topic.name) },
-                        leadingIcon = {
-                            TopicAvatar(
-                                iconKey = topic.iconKey,
-                                colorKey = topic.colorKey,
-                                customIconPath = topic.customIconPath,
-                                iconStore = iconStore,
-                                size = 20.dp,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedContainerColor = TopicColors.container(topic.colorKey),
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        modifier = Modifier.testTag("filter_topic_${topic.id}"),
+                val activeCount = state.filter.selectedTopicIds.size + state.filter.selectedUrgencies.size
+                TextButton(
+                    onClick = { filterSheetOpen = true },
+                    modifier = Modifier.testTag("filter_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_filter),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
                     )
-                }
-                Urgency.entries.forEach { urgency ->
-                    val selected = urgency in state.filter.selectedUrgencies
-                    val spec = UrgencyColors.spec(urgency)
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.toggleUrgency(urgency) },
-                        label = { Text(stringResource(urgencyLabelRes(urgency))) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedContainerColor = spec.container,
-                            selectedLabelColor = spec.content,
-                        ),
-                        modifier = Modifier.testTag("filter_urgency_${urgency.name.lowercase()}"),
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (activeCount > 0) {
+                            "${stringResource(R.string.filters_title)} ($activeCount)"
+                        } else {
+                            stringResource(R.string.filters_title)
+                        },
                     )
                 }
                 if (state.filter.isActive) {
@@ -483,6 +464,120 @@ fun ReminderListScreen(
         }
     }
 
+    if (filterSheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { filterSheetOpen = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .testTag("filter_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.filters_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.filter.isActive) {
+                        TextButton(
+                            onClick = viewModel::clearFilters,
+                            modifier = Modifier.testTag("filter_reset"),
+                        ) {
+                            Text(stringResource(R.string.filters_reset))
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.filters_urgency_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Urgency.entries.forEach { urgency ->
+                        val selected = urgency in state.filter.selectedUrgencies
+                        val spec = UrgencyColors.spec(urgency)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.toggleUrgency(urgency) },
+                            label = { Text(stringResource(urgencyLabelRes(urgency))) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = spec.container,
+                                selectedLabelColor = spec.content,
+                            ),
+                            modifier = Modifier.testTag("filter_urgency_${urgency.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.filters_topics_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (topics.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.filters_no_topics),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        topics.forEach { topic ->
+                            val selected = topic.id in state.filter.selectedTopicIds
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.toggleTopic(topic.id) },
+                                label = { Text(topic.name) },
+                                leadingIcon = {
+                                    TopicAvatar(
+                                        iconKey = topic.iconKey,
+                                        colorKey = topic.colorKey,
+                                        customIconPath = topic.customIconPath,
+                                        iconStore = iconStore,
+                                        size = 20.dp,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = TopicColors.container(topic.colorKey),
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                modifier = Modifier.testTag("filter_topic_${topic.id}"),
+                            )
+                        }
+                    }
+                }
+                Button(
+                    onClick = { filterSheetOpen = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("filter_done"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text(stringResource(R.string.filters_done), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+
     if (pendingCommentReminderId != NO_REMINDER_ID) {
         val reminderId = pendingCommentReminderId
         CompletionCommentDialog(
@@ -534,22 +629,18 @@ private fun DateStripDay(
     activeCount: Int,
     onClick: () -> Unit,
 ) {
-    val emphasized = isSelected || isToday
-    val container = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val content = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val container = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isToday -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val content = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
     val shape = RoundedCornerShape(percent = 50)
     Column(
         modifier = Modifier
             .clip(shape)
             .background(container)
-            .then(
-                if (isToday && !isSelected) {
-                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-                } else {
-                    Modifier
-                },
-            )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("date_strip_day_$dayTag"),
@@ -566,12 +657,12 @@ private fun DateStripDay(
             color = content,
         )
         if (activeCount > 0) {
-            val badgeContainer = if (emphasized) {
+            val badgeContainer = if (isSelected) {
                 MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.primary
             }
-            val badgeContent = if (emphasized) {
+            val badgeContent = if (isSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onPrimary

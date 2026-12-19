@@ -161,6 +161,11 @@
     <string name="completed_today">Сегодня</string>
     <string name="completed_yesterday">Вчера</string>
     <string name="filters_reset">Сбросить</string>
+    <string name="filters_title">Фильтры</string>
+    <string name="filters_done">Готово</string>
+    <string name="filters_urgency_section">Срочность</string>
+    <string name="filters_topics_section">Тематика</string>
+    <string name="filters_no_topics">Нет тематик</string>
     <string name="empty_filter_state">Ничего не найдено по выбранным фильтрам</string>
     <string name="exact_alarm_title">Точные напоминания отключены</string>
     <string name="notifications_disabled_title">Уведомления выключены</string>

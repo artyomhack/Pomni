@@ -256,11 +256,11 @@ fun DescriptionEditorDialog(
 
     LaunchedEffect(pendingFocusId) {
         val id = pendingFocusId ?: return@LaunchedEffect
-        pendingFocusId = null
-        // Даём кадр на перекомпоновку: цель могла быть текстовой заглушкой каретки
-        // и должна успеть стать настоящим BasicTextField.
+        // Не сбрасываем pendingFocusId до кадра: иначе ключ эффекта меняется,
+        // эффект отменяется и фокус не успевает перейти на новую строку.
         withFrameNanos { }
         focusRequesters[id]?.requestFocus()
+        pendingFocusId = null
     }
 
     // После отпускания Backspace на пустой строке переносим фокус на строку выше,

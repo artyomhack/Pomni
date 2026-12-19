@@ -54,12 +54,20 @@ fun deleteBackwardInBlocks(
         )
     }
     val index = blocks.indexOfFirst { it.id == blockId }
-    val previous = blocks.getOrNull(index - 1) ?: return null
+    // Голосовые блоки не текстовые: Backspace «проскакивает» их и удаляет
+    // последний символ ближайшей текстовой строки выше.
+    var previousIndex = index - 1
+    while (previousIndex >= 0 && blocks[previousIndex].block is DescriptionBlock.VoiceNote) {
+        previousIndex--
+    }
+    val previous = blocks.getOrNull(previousIndex) ?: return null
     val previousBlock = previous.block
     if (!isTextBlock(previousBlock)) return null
-    if (text.isEmpty()) {
-        // Пустая строка остаётся в фокусе и не меняет своё значение — IME продолжает
-        // присылать повторы Backspace; удаляем последний символ строки выше.
+    val separatedByVoice = previousIndex < index - 1
+    if (text.isEmpty() || separatedByVoice) {
+        // Пустая строка (или строка за голосовым блоком) остаётся в фокусе и не меняет
+        // своё значение — IME продолжает присылать повторы Backspace; удаляем последний
+        // символ строки выше. Строку через голосовой блок не сливаем, чтобы не менять порядок.
         val remainingPrevious = previousBlock.text.dropLast(1)
         val updated = if (remainingPrevious.isEmpty()) {
             blocks.filterNot { it.id == previous.id }

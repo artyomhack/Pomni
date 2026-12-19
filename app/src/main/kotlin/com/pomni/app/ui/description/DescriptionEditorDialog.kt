@@ -94,13 +94,27 @@ fun DescriptionEditorDialog(
     var nextId by remember { mutableLongStateOf(1L) }
     var blocks by remember {
         val initial = initialBlocks.ifEmpty { listOf(DescriptionBlock.Paragraph("")) }
-        mutableStateOf(initial.map { EditableBlock(nextId++, it) })
+        val withTextLine = if (initial.any {
+                it is DescriptionBlock.Paragraph || it is DescriptionBlock.ChecklistItem
+            }
+        ) {
+            initial
+        } else {
+            // Описание только из голосовых: добавляем пустую строку, чтобы сразу был курсор для ввода.
+            initial + DescriptionBlock.Paragraph("")
+        }
+        mutableStateOf(withTextLine.map { EditableBlock(nextId++, it) })
     }
     val initialVoicePaths = remember {
         initialBlocks.filterIsInstance<DescriptionBlock.VoiceNote>().map { it.relativePath }.toSet()
     }
-    var activeId by remember { mutableStateOf(blocks.first().id) }
-    var pendingFocusId by remember { mutableStateOf<Long?>(null) }
+    val initialFocusId = remember {
+        blocks.firstOrNull {
+            it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
+        }?.id
+    }
+    var activeId by remember { mutableStateOf(initialFocusId ?: blocks.first().id) }
+    var pendingFocusId by remember { mutableStateOf<Long?>(initialFocusId) }
     val focusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
     val textSelections = remember { mutableStateMapOf<Long, TextRange>() }
     val textLayouts = remember { mutableMapOf<Long, TextLayoutResult>() }

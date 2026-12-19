@@ -1,4 +1,10 @@
 package com.pomni.app.ui.edit
+import com.pomni.app.ui.description.VoiceNotePlayer
+import com.pomni.app.ui.description.DescriptionEditorDialog
+import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.VoiceNoteStore
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -94,6 +100,9 @@ fun ReminderEditScreen(
     onDone: (saved: Boolean) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
+    var descriptionEditorOpen by rememberSaveable { mutableStateOf(false) }
 
     if (state.isLoading) {
         Scaffold(
@@ -226,6 +235,38 @@ fun ReminderEditScreen(
                         .fillMaxWidth()
                         .testTag("reminder_text_field"),
                 )
+
+                Text(text = stringResource(R.string.description_title), style = MaterialTheme.typography.titleSmall)
+                if (state.description.isEmpty()) {
+                    FormFieldButton(
+                        text = stringResource(R.string.description_add),
+                        onClick = { descriptionEditorOpen = true },
+                        modifier = Modifier.testTag("description_add_button"),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { descriptionEditorOpen = true }
+                            .padding(12.dp)
+                            .testTag("description_preview"),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DescriptionContent(
+                            blocks = state.description,
+                            voiceNoteStore = voiceNoteStore,
+                            modifier = Modifier.testTag("description_preview_content"),
+                        )
+                        Text(
+                            text = stringResource(R.string.description_edit),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("description_edit_button"),
+                        )
+                    }
+                }
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
                 Row(
@@ -383,10 +424,52 @@ fun ReminderEditScreen(
                 }
 
                 Text(text = stringResource(R.string.topic_title), style = MaterialTheme.typography.titleSmall)
-                val selectedTopic = state.topics.firstOrNull { it.id == state.topicId }
+                val selectedTopics = state.topics.filter { it.id in state.topicIds }
                 var topicSheetOpen by remember { mutableStateOf(false) }
+                if (selectedTopics.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("selected_topics"),
+                    ) {
+                        selectedTopics.forEach { topic ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(TopicColors.container(topic.colorKey))
+                                    .padding(start = 4.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TopicAvatar(
+                                    iconKey = topic.iconKey,
+                                    colorKey = topic.colorKey,
+                                    customIconPath = topic.customIconPath,
+                                    iconStore = iconStore,
+                                    size = 24.dp,
+                                )
+                                Text(
+                                    text = topic.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.topic_clear_symbol),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .testTag("topic_clear_${topic.id}")
+                                        .semantics { contentDescription = topicClearDescription }
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { viewModel.onTopicRemove(topic.id) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 FormFieldButton(
-                    text = selectedTopic?.name ?: stringResource(R.string.topic_none),
+                    text = stringResource(R.string.topic_choose),
                     onClick = { topicSheetOpen = true },
                     modifier = Modifier.testTag("topic_selector"),
                 )
@@ -410,43 +493,41 @@ fun ReminderEditScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("topic_none_option")
-                                    .clickable {
-                                        viewModel.onTopicSelect(null)
-                                        topicSheetOpen = false
-                                    }
-                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                    .clickable { viewModel.onTopicSelect(null) }
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Checkbox(
+                                    checked = state.topicIds.isEmpty(),
+                                    onCheckedChange = null,
+                                )
                                 Text(
                                     text = stringResource(R.string.topic_none),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.padding(start = 8.dp),
                                 )
-                                if (state.topicId == null) {
-                                    Text(
-                                        text = stringResource(R.string.topic_color_check),
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                }
                             }
                             state.topics.forEach { topic ->
+                                val checked = topic.id in state.topicIds
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("topic_option_${topic.id}")
-                                        .clickable {
-                                            viewModel.onTopicSelect(topic.id)
-                                            topicSheetOpen = false
-                                        }
+                                        .clickable { viewModel.onTopicToggle(topic.id) }
                                         .padding(horizontal = 20.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = null,
+                                    )
                                     TopicAvatar(
                                         iconKey = topic.iconKey,
                                         colorKey = topic.colorKey,
                                         customIconPath = topic.customIconPath,
                                         iconStore = iconStore,
                                         size = 28.dp,
+                                        modifier = Modifier.padding(start = 8.dp),
                                     )
                                     Text(
                                         text = topic.name,
@@ -455,49 +536,20 @@ fun ReminderEditScreen(
                                             .weight(1f)
                                             .padding(start = 10.dp),
                                     )
-                                    if (state.topicId == topic.id) {
-                                        Text(
-                                            text = stringResource(R.string.topic_color_check),
-                                            style = MaterialTheme.typography.titleMedium,
-                                        )
-                                    }
                                 }
                             }
+                            Button(
+                                onClick = { topicSheetOpen = false },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                                    .height(48.dp)
+                                    .testTag("topic_done"),
+                                shape = MaterialTheme.shapes.medium,
+                            ) {
+                                Text(stringResource(R.string.filters_done))
+                            }
                         }
-                    }
-                }
-                if (selectedTopic != null) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(TopicColors.container(selectedTopic.colorKey))
-                            .padding(start = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TopicAvatar(
-                            iconKey = selectedTopic.iconKey,
-                            colorKey = selectedTopic.colorKey,
-                            customIconPath = selectedTopic.customIconPath,
-                            iconStore = iconStore,
-                            size = 24.dp,
-                        )
-                        Text(
-                            text = selectedTopic.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.topic_clear_symbol),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .testTag("topic_clear_button")
-                                .semantics { contentDescription = topicClearDescription }
-                                .minimumInteractiveComponentSize()
-                                .clickable { viewModel.onTopicSelect(null) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        )
                     }
                 }
 
@@ -562,6 +614,17 @@ fun ReminderEditScreen(
         }
     }
 
+    if (descriptionEditorOpen) {
+        DescriptionEditorDialog(
+            initialBlocks = state.description,
+            onDismiss = { descriptionEditorOpen = false },
+            onSave = { blocks ->
+                viewModel.onDescriptionChange(blocks)
+                descriptionEditorOpen = false
+            },
+        )
+    }
+
     if (showDatePicker) {
         PomniDatePickerDialog(
             initialDate = selectedDate,
@@ -585,6 +648,9 @@ fun ReminderEditScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
+                        state.description
+                            .filterIsInstance<DescriptionBlock.VoiceNote>()
+                            .forEach { voiceNoteStore.delete(it.relativePath) }
                         viewModel.delete()
                     },
                     modifier = Modifier.testTag("delete_confirm_button"),

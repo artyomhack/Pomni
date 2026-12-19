@@ -63,13 +63,16 @@
     <!-- Уведомления -->
     <string name="notification_channel_reminders">Напоминания</string>
     <string name="notification_action_complete">Выполнено</string>
-    <string name="exact_alarm_warning">Точные напоминания отключены — уведомления могут приходить с опозданием</string>
-    <string name="exact_alarm_grant">Разрешить</string>
-    <string name="notifications_disabled_hint">Уведомления отключены — напоминания не придут</string>
-    <string name="notifications_settings">Настроить</string>
+    <string name="exact_alarm_warning">Отключены — уведомления могут опаздывать</string>
+    <string name="exact_alarm_grant">Настройки</string>
+    <string name="notifications_disabled_hint">Разрешите в настройках, чтобы получать напоминания</string>
+    <string name="notifications_settings">Настройки</string>
 
     <!-- Голосовой ввод -->
     <string name="mic_content_description">Голосовой ввод</string>
+    <string name="microphone_permission_title">Нет доступа к микрофону</string>
+    <string name="microphone_permission_hint">Разрешите в настройках для голосового ввода</string>
+    <string name="microphone_settings">Настройки</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="speech_error_no_match">Речь не распознана. Попробуйте ещё раз.</string>
@@ -120,6 +123,7 @@
     <string name="personalization_back">Назад</string>
     <string name="topics_section">Тематики</string>
     <string name="topic_add">Добавить тематику</string>
+    <string name="topic_choose">Выбрать тематики</string>
     <string name="topic_edit">Изменить</string>
     <string name="topic_delete">Удалить</string>
     <string name="topic_editor_new">Новая тематика</string>
@@ -161,13 +165,32 @@
     <string name="completed_today">Сегодня</string>
     <string name="completed_yesterday">Вчера</string>
     <string name="filters_reset">Сбросить</string>
+    <string name="filters_all_days">Все дни</string>
+    <string name="filters_day_section">День</string>
     <string name="filters_title">Фильтры</string>
     <string name="filters_done">Готово</string>
     <string name="filters_urgency_section">Срочность</string>
     <string name="filters_topics_section">Тематика</string>
     <string name="filters_no_topics">Нет тематик</string>
     <string name="empty_filter_state">Ничего не найдено по выбранным фильтрам</string>
-    <string name="exact_alarm_title">Точные напоминания отключены</string>
+    <string name="description_title">Описание</string>
+    <string name="description_add">Добавить описание</string>
+    <string name="description_edit">Изменить</string>
+    <string name="description_block_hint">Текст…</string>
+    <string name="description_bold">Ж</string>
+    <string name="description_strike">S</string>
+    <string name="description_add_paragraph">+ Абзац</string>
+    <string name="description_add_checklist">☑ Пункт</string>
+    <string name="description_voice_record">Записать голосовое</string>
+    <string name="description_voice_stop">Остановить</string>
+    <string name="description_voice_delete">Удалить</string>
+    <string name="description_voice_rerecord">Перезаписать</string>
+    <string name="description_voice_play">▶</string>
+    <string name="description_voice_stop_play">■</string>
+    <string name="description_voice_error">Не удалось записать голосовое (проверьте доступ к микрофону)</string>
+    <string name="description_voice_note">Голосовая заметка</string>
+    <string name="description_voice_title_hint">Подпись…</string>
+    <string name="exact_alarm_title">Точные напоминания</string>
     <string name="notifications_disabled_title">Уведомления выключены</string>
     <string name="calendar_detail_no_comment">Комментария пока нет</string>
     <string name="topic_error_empty_name">Введите название тематики</string>

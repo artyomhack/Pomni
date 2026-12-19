@@ -2,10 +2,14 @@ package com.pomni.app.ui.edit
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +42,10 @@ class ReminderEditViewModel(
         if (reminderId == null) {
             loadedReminder = null
             loadedDueAtUtc = null
-            _uiState.value = ReminderEditUiState(topics = _uiState.value.topics)
+            _uiState.value = ReminderEditUiState(
+                topics = _uiState.value.topics,
+                dueAtUtc = clock.millis() + DEFAULT_NEW_DUE_OFFSET_MS,
+            )
             return
         }
         _uiState.value = ReminderEditUiState(topics = _uiState.value.topics, isLoading = true)
@@ -58,9 +65,10 @@ class ReminderEditViewModel(
                     urgency = reminder.urgency,
                     recurrence = reminder.recurrence,
                     repeatDays = reminder.repeatDays,
-                    topicId = reminder.topicId,
+                    topicIds = reminder.resolvedTopicIds.toSet(),
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
+                    description = decodeReminderDescription(reminder),
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -106,7 +114,18 @@ class ReminderEditViewModel(
     }
 
     fun onTopicSelect(topicId: Long?) {
-        _uiState.update { it.copy(topicId = topicId) }
+        _uiState.update { it.copy(topicIds = topicId?.let { setOf(it) } ?: emptySet()) }
+    }
+
+    fun onTopicToggle(topicId: Long) {
+        _uiState.update { current ->
+            val ids = if (topicId in current.topicIds) current.topicIds - topicId else current.topicIds + topicId
+            current.copy(topicIds = ids)
+        }
+    }
+
+    fun onTopicRemove(topicId: Long) {
+        _uiState.update { it.copy(topicIds = it.topicIds - topicId) }
     }
 
     fun onRequirePhotoChange(checked: Boolean) {
@@ -115,6 +134,10 @@ class ReminderEditViewModel(
 
     fun onAlarmChange(checked: Boolean) {
         _uiState.update { it.copy(alarmEnabled = checked) }
+    }
+
+    fun onDescriptionChange(blocks: List<DescriptionBlock>) {
+        _uiState.update { it.copy(description = blocks) }
     }
 
     fun onTranscribedText(text: String) {
@@ -164,7 +187,8 @@ class ReminderEditViewModel(
         }
         saveJob = viewModelScope.launch {
             val current = _uiState.value
-            val topicId = current.topicId
+            val topicIds = current.topicIds.toList()
+            val topicId = topicIds.firstOrNull()
             val repeatDaysOverride =
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
@@ -175,10 +199,14 @@ class ReminderEditViewModel(
                     dueAtUtc = due,
                     urgency = current.urgency,
                     topicId = topicId,
+                    topicIds = topicIds,
                     recurrence = current.recurrence,
                     repeatDays = repeatDaysOverride,
                     requirePhotoConfirmation = current.requirePhotoConfirmation,
                     alarmEnabled = current.alarmEnabled,
+                    description = DescriptionCodec.encode(current.description),
+                    descriptionVoicePath = null,
+                    descriptionVoiceDurationMs = null,
                 )
             } else {
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
@@ -189,10 +217,14 @@ class ReminderEditViewModel(
                         dueAtUtc = due,
                         urgency = current.urgency,
                         topicId = topicId,
+                        topicIds = topicIds,
                         recurrence = current.recurrence,
                         repeatDays = repeatDaysOverride,
                         requirePhotoConfirmation = current.requirePhotoConfirmation,
                         alarmEnabled = current.alarmEnabled,
+                        description = DescriptionCodec.encode(current.description),
+                        descriptionVoicePath = null,
+                        descriptionVoiceDurationMs = null,
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated
@@ -220,5 +252,6 @@ class ReminderEditViewModel(
 
     companion object {
         const val MAX_TEXT_LENGTH = 500
+        const val DEFAULT_NEW_DUE_OFFSET_MS = 60_000L
     }
 }

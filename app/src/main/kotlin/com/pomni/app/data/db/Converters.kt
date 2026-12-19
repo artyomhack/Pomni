@@ -26,4 +26,15 @@ class Converters {
         } else {
             value.split(",").map { DayOfWeek.valueOf(it.trim()) }.toSet()
         }
+
+    @TypeConverter
+    fun longListToString(value: List<Long>): String = value.joinToString(",")
+
+    @TypeConverter
+    fun stringToLongList(value: String): List<Long> =
+        if (value.isBlank()) {
+            emptyList()
+        } else {
+            value.split(",").mapNotNull { it.trim().toLongOrNull() }.distinct()
+        }
 }

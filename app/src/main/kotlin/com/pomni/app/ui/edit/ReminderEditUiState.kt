@@ -1,5 +1,6 @@
 package com.pomni.app.ui.edit
 
+import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
@@ -14,9 +15,10 @@ data class ReminderEditUiState(
     val urgency: Urgency = Urgency.NORMAL,
     val recurrence: Recurrence = Recurrence.NONE,
     val repeatDays: Set<DayOfWeek> = emptySet(),
-    val topicId: Long? = null,
+    val topicIds: Set<Long> = emptySet(),
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
+    val description: List<DescriptionBlock> = emptyList(),
     val topics: List<Topic> = emptyList(),
     val textError: FormError? = null,
     val dueAtError: FormError? = null,
@@ -24,4 +26,6 @@ data class ReminderEditUiState(
     val isSaved: Boolean = false,
     val isDeleted: Boolean = false,
     val isLoading: Boolean = false,
-)
+) {
+    val topicId: Long? get() = topicIds.firstOrNull()
+}

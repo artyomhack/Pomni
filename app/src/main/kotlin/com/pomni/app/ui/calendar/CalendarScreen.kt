@@ -1,4 +1,10 @@
 package com.pomni.app.ui.calendar
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.data.decodeReminderDescription
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +70,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.TopicChip
@@ -93,6 +100,8 @@ fun CalendarScreen(
     onPlannedClick: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
     val dayFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
@@ -298,7 +307,7 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topic = reminder.topicId?.let { topicById[it] },
+                                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
                                 onClick = { onPlannedClick(reminder.id) },
                             )
@@ -315,7 +324,7 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topic = reminder.topicId?.let { topicById[it] },
+                                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
                                 photoStore = photoStore,
                                 onEditComment = { editingCommentReminderId = reminder.id },
@@ -341,6 +350,7 @@ fun CalendarScreen(
             CalendarDetailDialog(
                 reminder = reminder,
                 photoStore = photoStore,
+                voiceNoteStore = voiceNoteStore,
                 onEditComment = {
                     detailReminderId = NO_REMINDER_ID
                     editingCommentReminderId = reminderId
@@ -372,12 +382,13 @@ fun CalendarScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlannedCalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topic: Topic?,
+    topics: List<Topic>,
     iconStore: TopicIconStorage,
     onClick: () -> Unit,
 ) {
@@ -416,9 +427,9 @@ private fun PlannedCalendarItem(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 StatusPill(
                     text = urgencyLabel,
@@ -426,7 +437,7 @@ private fun PlannedCalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topic != null) {
+                topics.forEach { topic ->
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
@@ -434,12 +445,13 @@ private fun PlannedCalendarItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topic: Topic?,
+    topics: List<Topic>,
     iconStore: TopicIconStorage,
     photoStore: PhotoStore,
     onEditComment: () -> Unit,
@@ -482,9 +494,9 @@ private fun CalendarItem(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 StatusPill(
                     text = urgencyLabel,
@@ -492,7 +504,7 @@ private fun CalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topic != null) {
+                topics.forEach { topic ->
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
@@ -599,6 +611,7 @@ private fun loadThumbnail(file: File): ImageBitmap? {
 private fun CalendarDetailDialog(
     reminder: Reminder,
     photoStore: PhotoStore,
+    voiceNoteStore: VoiceNoteStore,
     onEditComment: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -638,6 +651,20 @@ private fun CalendarDetailDialog(
                         photoStore = photoStore,
                         relativePath = photoPath,
                         modifier = Modifier.testTag("calendar_detail_photo"),
+                    )
+                }
+                val descBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
+                    decodeReminderDescription(reminder)
+                }
+                if (descBlocks.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.description_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    DescriptionContent(
+                        blocks = descBlocks,
+                        voiceNoteStore = voiceNoteStore,
+                        modifier = Modifier.testTag("calendar_detail_description"),
                     )
                 }
                 val comment = reminder.completionComment

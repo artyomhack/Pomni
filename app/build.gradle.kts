@@ -78,6 +78,8 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
+  // Compose UI test activity для Robolectric-тестов редактора описания
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 
   // Room
   implementation(libs.androidx.room.runtime)
@@ -95,4 +97,5 @@ dependencies {
   testImplementation(libs.androidx.room.testing)
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.androidx.test.ext.junit)
+  testImplementation(libs.androidx.compose.ui.test.junit4)
 }

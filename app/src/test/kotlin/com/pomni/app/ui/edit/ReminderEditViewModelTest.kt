@@ -128,17 +128,47 @@ class ReminderEditViewModelTest {
     // --- К3. Валидация даты ---
 
     @Test
-    fun `save without due date shows DUE_REQUIRED`() {
+    fun `new reminder defaults due date to now plus one minute and can be saved immediately`() {
         startNew()
         viewModel.onTextChange("Купить хлеб")
         advance()
 
+        assertEquals(nowMillis + 60_000L, state().dueAtUtc)
+
         viewModel.save()
         advance()
 
-        assertEquals(FormError.DUE_REQUIRED, state().dueAtError)
-        assertFalse(state().isSaved)
-        assertTrue(repository.createCalls.isEmpty())
+        assertTrue(state().isSaved)
+        assertNull(state().dueAtError)
+        assertEquals(nowMillis + 60_000L, repository.createCalls.single().dueAtUtc)
+    }
+
+    @Test
+    fun `description and voice fields are saved and loaded on edit`() {
+        startNew()
+        viewModel.onTextChange("С текстом")
+        val blocks = listOf(
+            com.pomni.app.data.DescriptionBlock.Paragraph("Жирный", bold = true),
+            com.pomni.app.data.DescriptionBlock.ChecklistItem("Пункт", checked = true, strike = true),
+            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/a.m4a", 4200L, "Подпись"),
+            com.pomni.app.data.DescriptionBlock.Paragraph("Второй"),
+            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/b.m4a", 1500L),
+        )
+        viewModel.onDescriptionChange(blocks)
+        advance()
+        viewModel.save()
+        advance()
+
+        val call = repository.createCalls.single()
+        assertTrue(call.description!!.isNotEmpty())
+        assertEquals(null, call.descriptionVoicePath)
+        assertEquals(null, call.descriptionVoiceDurationMs)
+
+        val savedId = repository.currentReminders().single().id
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(savedId)
+        advance()
+        assertEquals(blocks, editing.uiState.value.description)
     }
 
     @Test
@@ -321,6 +351,38 @@ class ReminderEditViewModelTest {
 
         assertEquals(7L, repository.createCalls.single().topicId)
         assertFalse(repository.createCalls.single().requirePhotoConfirmation)
+    }
+
+    @Test
+    fun `multiple topics are toggled saved and loaded`() {
+        startNew()
+        viewModel.onTextChange("С темами")
+        viewModel.onTopicToggle(3L)
+        viewModel.onTopicToggle(7L)
+        viewModel.onTopicToggle(9L)
+        viewModel.onTopicToggle(7L)
+        advance()
+
+        assertEquals(setOf(3L, 9L), state().topicIds)
+
+        viewModel.save()
+        advance()
+
+        val call = repository.createCalls.single()
+        assertEquals(listOf(3L, 9L), call.topicIds)
+        assertEquals(3L, call.topicId)
+
+        val savedId = repository.currentReminders().single().id
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(savedId)
+        advance()
+        assertEquals(setOf(3L, 9L), editing.uiState.value.topicIds)
+
+        editing.onTopicRemove(3L)
+        advance()
+        editing.save()
+        advance()
+        assertEquals(listOf(9L), repository.currentReminders().single().topicIds)
     }
 
     @Test

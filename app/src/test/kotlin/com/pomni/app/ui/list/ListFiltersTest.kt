@@ -72,6 +72,21 @@ class ListFiltersTest {
     }
 
     @Test
+    fun `topic filter matches any of multiple reminder topics`() {
+        val multi = reminder(1, topicId = null).copy(topicIds = listOf(10L, 20L))
+        val legacy = reminder(2, topicId = 30L)
+        val items = listOf(multi, legacy)
+        assertEquals(
+            listOf(1L),
+            filterReminders(items, ReminderFilterState(selectedTopicIds = setOf(10L)), zone).map { it.id },
+        )
+        assertEquals(
+            listOf(1L, 2L),
+            filterReminders(items, ReminderFilterState(selectedTopicIds = setOf(10L, 30L)), zone).map { it.id },
+        )
+    }
+
+    @Test
     fun `day topic and urgency filters combine`() {
         val items = listOf(
             reminder(1, dueDay = 19, topicId = 10, urgency = Urgency.IMPORTANT),

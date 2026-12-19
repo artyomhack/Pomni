@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -171,6 +172,8 @@ fun PomniDatePickerDialog(
     }
 }
 
+private const val WHEEL_CYCLES = 1000
+
 @Composable
 fun WheelColumn(
     values: List<Int>,
@@ -178,17 +181,30 @@ fun WheelColumn(
     onSelect: (Int) -> Unit,
     tagPrefix: String,
 ) {
-    val selectedIndex = values.indexOf(selected).coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+    val size = values.size
+    val virtualCount = size * WHEEL_CYCLES
+    val selectedIndex = values.indexOf(selected).coerceIn(0, size - 1)
+    val initialIndex = ((virtualCount / 2) / size) * size + selectedIndex
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Center)
+    val currentSelected by rememberUpdatedState(selected)
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, size) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { index ->
-                val value = values.getOrNull(index) ?: return@collect
-                if (value != selected) onSelect(value)
+                val value = values[index % size]
+                if (value != currentSelected) onSelect(value)
             }
+    }
+    LaunchedEffect(selected, size) {
+        val centerValueIndex = listState.firstVisibleItemIndex % size
+        val targetIndex = values.indexOf(selected)
+        if (targetIndex >= 0 && centerValueIndex != targetIndex) {
+            val forward = (targetIndex - centerValueIndex + size) % size
+            val delta = if (forward > size / 2) forward - size else forward
+            listState.scrollToItem(listState.firstVisibleItemIndex + delta)
+        }
     }
 
     Box(
@@ -202,9 +218,12 @@ fun WheelColumn(
             state = listState,
             flingBehavior = flingBehavior,
             contentPadding = PaddingValues(vertical = 32.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${tagPrefix}wheel"),
         ) {
-            itemsIndexed(values) { _, value ->
+            items(count = virtualCount, key = { it }) { virtualIndex ->
+                val value = values[virtualIndex % size]
                 val isSelected = value == selected
                 Box(
                     modifier = Modifier
@@ -222,8 +241,6 @@ fun WheelColumn(
                         },
                         modifier = Modifier
                             .testTag(String.format(Locale.ROOT, "%s%02d", tagPrefix, value))
-                            .clip(RoundedCornerShape(percent = 50))
-                            .clickable { onSelect(value) }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }

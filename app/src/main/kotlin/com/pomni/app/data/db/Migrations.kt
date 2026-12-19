@@ -21,3 +21,18 @@ val MIGRATION_2_3: Migration = object : Migration(2, 3) {
         db.execSQL("UPDATE topics SET iconKey = 'personal', colorKey = 'amber' WHERE name = 'Личное'")
     }
 }
+
+val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminders ADD COLUMN description TEXT")
+        db.execSQL("ALTER TABLE reminders ADD COLUMN descriptionVoicePath TEXT")
+        db.execSQL("ALTER TABLE reminders ADD COLUMN descriptionVoiceDurationMs INTEGER")
+    }
+}
+
+val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminders ADD COLUMN topicIds TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE reminders SET topicIds = CAST(topicId AS TEXT) WHERE topicId IS NOT NULL")
+    }
+}

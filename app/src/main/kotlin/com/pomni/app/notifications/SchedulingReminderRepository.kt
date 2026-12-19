@@ -28,20 +28,28 @@ class SchedulingReminderRepository(
         dueAtUtc: Long,
         urgency: Urgency,
         topicId: Long?,
+        topicIds: List<Long>,
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
         alarmEnabled: Boolean,
+        description: String?,
+        descriptionVoicePath: String?,
+        descriptionVoiceDurationMs: Long?,
     ): Long {
         val id = delegate.createReminder(
             text = text,
             dueAtUtc = dueAtUtc,
             urgency = urgency,
             topicId = topicId,
+            topicIds = topicIds,
             recurrence = recurrence,
             repeatDays = repeatDays,
             requirePhotoConfirmation = requirePhotoConfirmation,
             alarmEnabled = alarmEnabled,
+            description = description,
+            descriptionVoicePath = descriptionVoicePath,
+            descriptionVoiceDurationMs = descriptionVoiceDurationMs,
         )
         delegate.getReminder(id)?.let(scheduler::schedule)
         return id

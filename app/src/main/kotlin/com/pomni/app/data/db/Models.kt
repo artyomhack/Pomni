@@ -43,13 +43,21 @@ data class Reminder(
     val dueAtUtc: Long,
     val urgency: Urgency = Urgency.NORMAL,
     val topicId: Long? = null,
+    val topicIds: List<Long> = emptyList(),
     val isCompleted: Boolean = false,
     val recurrence: Recurrence = Recurrence.NONE,
     val repeatDays: Set<DayOfWeek> = emptySet(),
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
+    val description: String? = null,
+    val descriptionVoicePath: String? = null,
+    val descriptionVoiceDurationMs: Long? = null,
     val completionPhotoPath: String? = null,
     val createdAtUtc: Long,
     val completedAtUtc: Long? = null,
     val completionComment: String? = null,
 )
+
+/** Идентификаторы тематик напоминания: новые множественные + fallback на старое одиночное поле. */
+val Reminder.resolvedTopicIds: List<Long>
+    get() = topicIds.ifEmpty { listOfNotNull(topicId) }

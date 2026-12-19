@@ -1,4 +1,5 @@
 package com.pomni.app.ui.description
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -256,6 +257,9 @@ fun DescriptionEditorDialog(
     LaunchedEffect(pendingFocusId) {
         val id = pendingFocusId ?: return@LaunchedEffect
         pendingFocusId = null
+        // Даём кадр на перекомпоновку: цель могла быть текстовой заглушкой каретки
+        // и должна успеть стать настоящим BasicTextField.
+        withFrameNanos { }
         focusRequesters[id]?.requestFocus()
     }
 
@@ -276,7 +280,10 @@ fun DescriptionEditorDialog(
         deletionSourceId = null
         val targetExists = blocks.any { it.id == targetId }
         if (targetExists) {
-            focusTextBlock(targetId)
+            val targetText = blocks.firstOrNull { it.id == targetId }?.block?.text.orEmpty()
+            textSelections[targetId] = TextRange(targetText.length)
+            activeId = targetId
+            pendingFocusId = targetId
         }
     }
 

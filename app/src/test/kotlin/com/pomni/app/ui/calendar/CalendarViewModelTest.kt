@@ -232,4 +232,25 @@ class CalendarViewModelTest {
         advance()
         assertNull(repository.currentReminders().single { it.id == 1L }.completionComment)
     }
+
+    @Test
+    fun `deleteReminder removes completed reminder from repository`() {
+        repository.seed(
+            Reminder(
+                id = 7,
+                text = "Удалить",
+                dueAtUtc = 1,
+                isCompleted = true,
+                createdAtUtc = 1,
+                completedAtUtc = epoch("2030-07-16T08:00:00Z"),
+            ),
+        )
+        advance()
+
+        viewModel.deleteReminder(7)
+        advance()
+
+        assertTrue(repository.currentReminders().none { it.id == 7L })
+        assertTrue(state().completedByDay.isEmpty())
+    }
 }

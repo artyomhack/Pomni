@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pomni.app.buildPomniDatabase
 import com.pomni.app.data.db.PomniDatabase
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -43,9 +44,10 @@ class AppContainerMigrationTest {
             assertEquals("Старое", old!!.text)
             assertNull(old.completedAtUtc)
             assertNull(old.completionComment)
-            assertEquals(5, db.openHelper.readableDatabase.version)
+            assertEquals(6, db.openHelper.readableDatabase.version)
             assertEquals(false, old.alarmEnabled)
             assertNull(old.description)
+            assertEquals(listOf("photos/reminder_1_1.jpg"), old.resolvedCompletionPhotoPaths)
         } finally {
             db.close()
         }

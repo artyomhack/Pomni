@@ -199,4 +199,59 @@ class ReminderCompletionRepositoryTest {
 
         assertEquals(before, reminderDao.snapshot())
     }
+
+    @Test
+    fun `completeReminder stores normalized list of photo paths and syncs legacy field`() = runBlocking {
+        val id = reminderDao.seed(
+            Reminder(text = "Фото", dueAtUtc = 1, requirePhotoConfirmation = true, createdAtUtc = 1),
+        )
+
+        assertTrue(
+            repository.completeReminder(
+                id,
+                listOf(" photos/a.jpg ", "photos/b.jpg", "photos/a.jpg"),
+            ),
+        )
+
+        val stored = reminderDao.snapshot().single()
+        assertEquals(listOf("photos/a.jpg", "photos/b.jpg"), stored.completionPhotoPaths)
+        assertEquals("photos/a.jpg", stored.completionPhotoPath)
+    }
+
+    @Test
+    fun `completeReminder rejects more than five photos and keeps reminder active`() {
+        val id = reminderDao.seed(
+            Reminder(text = "Фото", dueAtUtc = 1, requirePhotoConfirmation = true, createdAtUtc = 1),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.completeReminder(id, (1..6).map { "photos/$it.jpg" })
+            }
+        }
+        val stored = reminderDao.snapshot().single()
+        assertFalse(stored.isCompleted)
+        assertTrue(stored.completionPhotoPaths.isEmpty())
+    }
+
+    @Test
+    fun `setCompleted false clears multiple completion photos`() = runBlocking {
+        val id = reminderDao.seed(
+            Reminder(
+                text = "Фото",
+                dueAtUtc = 1,
+                isCompleted = true,
+                completionPhotoPath = "photos/a.jpg",
+                completionPhotoPaths = listOf("photos/a.jpg", "photos/b.jpg"),
+                createdAtUtc = 1,
+                completedAtUtc = 555L,
+            ),
+        )
+
+        repository.setCompleted(id, false)
+
+        val stored = reminderDao.snapshot().single()
+        assertFalse(stored.isCompleted)
+        assertNull(stored.completionPhotoPath)
+        assertTrue(stored.completionPhotoPaths.isEmpty())
+    }
 }

@@ -480,4 +480,78 @@ class ReminderEditViewModelTest {
         assertEquals(Recurrence.DAILY, call.recurrence)
         assertTrue(call.repeatDays.isEmpty())
     }
+
+    // --- T-6: редактирование выполненного ---
+
+    @Test
+    fun `editing completed reminder updates content photos and comment but keeps completion date`() {
+        repository.seed(
+            Reminder(
+                id = 42L,
+                text = "Старое",
+                dueAtUtc = nowMillis - 86_400_000L,
+                isCompleted = true,
+                requirePhotoConfirmation = true,
+                completionPhotoPath = "photos/a.jpg",
+                completionPhotoPaths = listOf("photos/a.jpg"),
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+                completionComment = "старый",
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(42L)
+        advance()
+
+        val loaded = editing.uiState.value
+        assertTrue(loaded.isCompleted)
+        assertEquals(listOf("photos/a.jpg"), loaded.completionPhotos)
+        assertEquals("старый", loaded.completionComment)
+
+        val newDue = nowMillis - 3_600_000L
+        editing.onTextChange("Новое")
+        editing.onDueAtChange(newDue)
+        editing.onCompletionPhotosChange(listOf("photos/a.jpg", "photos/b.jpg"))
+        editing.onCompletionCommentChange("  новый  ")
+        advance()
+        editing.save()
+        advance()
+
+        assertTrue(editing.uiState.value.isSaved)
+        val stored = repository.currentReminders().single { it.id == 42L }
+        assertEquals("Новое", stored.text)
+        assertEquals(newDue, stored.dueAtUtc)
+        assertTrue(stored.isCompleted)
+        assertEquals(123_456L, stored.completedAtUtc)
+        assertEquals(listOf("photos/a.jpg", "photos/b.jpg"), stored.completionPhotoPaths)
+        assertEquals("photos/a.jpg", stored.completionPhotoPath)
+        assertEquals("новый", stored.completionComment)
+    }
+
+    @Test
+    fun `editing completed reminder limits photos to five and allows past due date`() {
+        repository.seed(
+            Reminder(
+                id = 43L,
+                text = "Старое",
+                dueAtUtc = nowMillis - 86_400_000L,
+                isCompleted = true,
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(43L)
+        advance()
+
+        editing.onDueAtChange(nowMillis - 10_000L)
+        editing.onCompletionPhotosChange((1..7).map { "photos/$it.jpg" })
+        advance()
+        assertEquals(5, editing.uiState.value.completionPhotos.size)
+
+        editing.save()
+        advance()
+        assertTrue(editing.uiState.value.isSaved)
+        assertEquals(5, repository.currentReminders().single { it.id == 43L }.completionPhotoPaths.size)
+    }
 }

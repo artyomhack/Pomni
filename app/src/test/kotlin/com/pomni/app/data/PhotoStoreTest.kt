@@ -50,4 +50,45 @@ class PhotoStoreTest {
         val file = store.newPhotoFile(reminderId = 5L, nowUtc = 123L)
         assertEquals(file.canonicalPath, store.fromRelativePath(store.toRelativePath(file)).canonicalPath)
     }
+
+    @Test
+    fun `newPhotoFile creates unique files for repeated capture in same millisecond`() {
+        val first = store.newPhotoFile(reminderId = 7L, nowUtc = 555L)
+        val second = store.newPhotoFile(reminderId = 7L, nowUtc = 555L)
+        assertEquals("reminder_7_555.jpg", first.name)
+        assertEquals("reminder_7_555_1.jpg", second.name)
+        assertTrue(first.exists())
+        assertTrue(second.exists())
+    }
+
+    @Test
+    fun `importFromUri copies original bytes and delete removes file`() {
+        val source = File(context.cacheDir, "gallery-source.jpg").apply {
+            writeBytes(byteArrayOf(10, 20, 30, 40, 50))
+        }
+        val imported = store.importFromUri(
+            reminderId = 9L,
+            uri = android.net.Uri.fromFile(source),
+            nowUtc = 777L,
+        )
+        assertTrue(imported != null)
+        assertTrue(imported!!.exists())
+        assertEquals(listOf<Byte>(10, 20, 30, 40, 50), imported.readBytes().toList())
+        assertEquals("photos", imported.parentFile?.name)
+
+        val relative = store.toRelativePath(imported)
+        assertTrue(store.delete(relative))
+        assertTrue(!imported.exists())
+    }
+
+    @Test
+    fun `importFromUri returns null for unreadable uri`() {
+        val missing = android.net.Uri.fromFile(File(context.cacheDir, "missing.jpg"))
+        assertEquals(null, store.importFromUri(reminderId = 9L, uri = missing, nowUtc = 1L))
+    }
+
+    @Test
+    fun `saveToGallery returns false for missing file`() {
+        assertEquals(false, store.saveToGallery("photos/missing.jpg"))
+    }
 }

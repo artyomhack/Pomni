@@ -1,0 +1,173 @@
+package com.pomni.app.ui.calendar
+
+import com.pomni.app.data.db.Reminder
+import com.pomni.app.testutil.FakeReminderRepository
+import com.pomni.app.testutil.MainDispatcherRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+class CalendarViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    // 2030-07-15T22:30Z = 2030-07-16 01:30 в Москве: зона сдвигает дату «сегодня»
+    // относительно UTC (2030-07-15), а дата далека от реальной даты запуска тестов.
+    private val zone: ZoneId = ZoneId.of("Europe/Moscow")
+    private val nowMillis: Long = Instant.parse("2030-07-15T22:30:00Z").toEpochMilli()
+    private val clock: Clock = Clock.fixed(Instant.ofEpochMilli(nowMillis), zone)
+
+    private lateinit var repository: FakeReminderRepository
+    private lateinit var viewModel: CalendarViewModel
+
+    @Before
+    fun setUp() {
+        repository = FakeReminderRepository(clock)
+        viewModel = CalendarViewModel(repository, clock, zone)
+    }
+
+    private fun advance() = mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+    private fun state() = viewModel.uiState.value
+
+    private fun epoch(iso: String): Long = Instant.parse(iso).toEpochMilli()
+
+    @Test
+    fun `initial state uses today from clock before any emission`() {
+        val initial = state()
+        assertEquals(LocalDate.of(2030, 7, 16), initial.today)
+        assertEquals(YearMonth.of(2030, 7), initial.month)
+        assertEquals(LocalDate.of(2030, 7, 16), initial.selectedDay)
+        assertTrue(initial.completedByDay.isEmpty())
+
+        advance()
+
+        assertEquals(LocalDate.of(2030, 7, 16), state().today)
+        assertEquals(YearMonth.of(2030, 7), state().month)
+        assertEquals(LocalDate.of(2030, 7, 16), state().selectedDay)
+    }
+
+    @Test
+    fun `completed reminders are grouped by local day in the view model zone`() {
+        repository.seed(
+            // 2030-07-15T23:30Z = 02:30 16.07 в Москве (в UTC это ещё 15.07)
+            Reminder(id = 1, text = "A", dueAtUtc = 1, isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-15T23:30:00Z")),
+            Reminder(id = 2, text = "B", dueAtUtc = 1, isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-16T18:00:00Z")),
+            Reminder(id = 3, text = "C", dueAtUtc = 1, isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-14T09:00:00Z")),
+            Reminder(id = 4, text = "D", dueAtUtc = epoch("2030-07-16T09:00:00Z"), isCompleted = false, createdAtUtc = 1),
+        )
+        advance()
+
+        val grouped = state().completedByDay.mapValues { entry -> entry.value.map { it.id } }
+        assertEquals(
+            mapOf(
+                LocalDate.of(2030, 7, 14) to listOf(3L),
+                LocalDate.of(2030, 7, 16) to listOf(1L, 2L),
+            ),
+            grouped,
+        )
+    }
+
+    @Test
+    fun `completedByDay reacts to repository changes`() {
+        advance()
+        assertTrue(state().completedByDay.isEmpty())
+
+        repository.seed(
+            Reminder(id = 1, text = "A", dueAtUtc = 1, isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-16T08:00:00Z")),
+        )
+        advance()
+
+        assertEquals(
+            mapOf(LocalDate.of(2030, 7, 16) to listOf(1L)),
+            state().completedByDay.mapValues { entry -> entry.value.map { it.id } },
+        )
+    }
+
+    @Test
+    fun `selectDay changes selected day`() {
+        advance()
+
+        viewModel.selectDay(LocalDate.of(2030, 7, 10))
+        advance()
+
+        assertEquals(LocalDate.of(2030, 7, 10), state().selectedDay)
+    }
+
+    @Test
+    fun `showNextMonth moves to next month and resets selected day outside month`() {
+        advance()
+
+        viewModel.showNextMonth()
+        advance()
+        assertEquals(YearMonth.of(2030, 8), state().month)
+        assertNull(state().selectedDay)
+
+        viewModel.showPreviousMonth()
+        advance()
+        assertEquals(YearMonth.of(2030, 7), state().month)
+        assertNull(state().selectedDay)
+    }
+
+    @Test
+    fun `showPreviousMonth moves to previous month and resets selected day`() {
+        advance()
+
+        viewModel.showPreviousMonth()
+        advance()
+
+        assertEquals(YearMonth.of(2030, 6), state().month)
+        assertNull(state().selectedDay)
+    }
+
+    @Test
+    fun `showNextMonth keeps selected day that belongs to new month`() {
+        advance()
+        viewModel.selectDay(LocalDate.of(2030, 8, 15))
+        advance()
+
+        viewModel.showNextMonth()
+        advance()
+
+        assertEquals(YearMonth.of(2030, 8), state().month)
+        assertEquals(LocalDate.of(2030, 8, 15), state().selectedDay)
+    }
+
+    @Test
+    fun `showPreviousMonth keeps selected day that belongs to new month`() {
+        advance()
+        viewModel.selectDay(LocalDate.of(2030, 6, 15))
+        advance()
+
+        viewModel.showPreviousMonth()
+        advance()
+
+        assertEquals(YearMonth.of(2030, 6), state().month)
+        assertEquals(LocalDate.of(2030, 6, 15), state().selectedDay)
+    }
+
+    @Test
+    fun `updateCompletionComment updates repository and clears blank`() {
+        repository.seed(
+            Reminder(id = 1, text = "A", dueAtUtc = 1, isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-16T08:00:00Z")),
+        )
+        advance()
+
+        viewModel.updateCompletionComment(1, "  готово  ")
+        advance()
+        assertEquals("готово", repository.currentReminders().single { it.id == 1L }.completionComment)
+
+        viewModel.updateCompletionComment(1, "   ")
+        advance()
+        assertNull(repository.currentReminders().single { it.id == 1L }.completionComment)
+    }
+}

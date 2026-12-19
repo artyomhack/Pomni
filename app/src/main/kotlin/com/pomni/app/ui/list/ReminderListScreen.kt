@@ -58,6 +58,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
@@ -79,6 +80,7 @@ fun ReminderListScreen(
     canScheduleExact: Boolean,
     notificationsEnabled: Boolean,
     snackbarHostState: SnackbarHostState,
+    bottomBar: @Composable () -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
@@ -112,6 +114,7 @@ fun ReminderListScreen(
     var pendingPhotoReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingPhotoPath by rememberSaveable { mutableStateOf("") }
     var photoBusyReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var pendingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -122,7 +125,9 @@ fun ReminderListScreen(
         pendingPhotoPath = ""
         if (success && id != NO_REMINDER_ID && path.isNotEmpty()) {
             val completed = viewModel.completeWithPhoto(id, path)
-            if (!completed) {
+            if (completed) {
+                pendingCommentReminderId = id
+            } else {
                 // Напоминание удалено, пока была открыта камера: не оставляем файл-сироту.
                 runCatching { photoStore.fromRelativePath(path).delete() }
                 if (photoBusyReminderId == id) {
@@ -166,6 +171,7 @@ fun ReminderListScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = bottomBar,
         floatingActionButton = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -336,6 +342,19 @@ fun ReminderListScreen(
                 }
             }
         }
+    }
+
+    if (pendingCommentReminderId != NO_REMINDER_ID) {
+        val reminderId = pendingCommentReminderId
+        CompletionCommentDialog(
+            initialText = "",
+            skipLabel = stringResource(R.string.comment_skip),
+            onSkip = { pendingCommentReminderId = NO_REMINDER_ID },
+            onSave = { text ->
+                viewModel.updateCompletionComment(reminderId, text)
+                pendingCommentReminderId = NO_REMINDER_ID
+            },
+        )
     }
 }
 

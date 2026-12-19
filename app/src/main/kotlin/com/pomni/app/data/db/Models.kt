@@ -44,4 +44,6 @@ data class Reminder(
     val requirePhotoConfirmation: Boolean = false,
     val completionPhotoPath: String? = null,
     val createdAtUtc: Long,
+    val completedAtUtc: Long? = null,
+    val completionComment: String? = null,
 )

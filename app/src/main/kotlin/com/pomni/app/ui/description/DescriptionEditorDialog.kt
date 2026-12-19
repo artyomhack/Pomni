@@ -1,8 +1,5 @@
 package com.pomni.app.ui.description
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
@@ -530,20 +527,6 @@ fun DescriptionEditorDialog(
                                         )
                                         val focusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
                                         val isDeletionTarget = deletionTargetId == item.id
-                                        val cursorColor = MaterialTheme.colorScheme.primary
-                                        val deletionVisualTransformation = remember(isDeletionTarget, cursorColor) {
-                                            if (!isDeletionTarget) {
-                                                VisualTransformation.None
-                                            } else {
-                                                VisualTransformation { text ->
-                                                    val builder = AnnotatedString.Builder(text.text)
-                                                    builder.withStyle(SpanStyle(color = cursorColor)) {
-                                                        append("▏")
-                                                    }
-                                                    TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-                                                }
-                                            }
-                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -569,6 +552,22 @@ fun DescriptionEditorDialog(
                                                 }
                                             }
                                             key("field-${item.id}") {
+                                            if (isDeletionTarget) {
+                                                val caretText = buildAnnotatedString {
+                                                    append(block.text)
+                                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                                        append("▏")
+                                                    }
+                                                }
+                                                Text(
+                                                    text = caretText,
+                                                    style = textStyle,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(vertical = 8.dp)
+                                                        .testTag("description_deletion_cursor_$index"),
+                                                )
+                                            } else {
                                             BasicTextField(
                                                 value = TextFieldValue(
                                                     text = block.text,
@@ -599,7 +598,6 @@ fun DescriptionEditorDialog(
                                                 } else {
                                                     SolidColor(MaterialTheme.colorScheme.primary)
                                                 },
-                                                visualTransformation = deletionVisualTransformation,
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                                 keyboardActions = KeyboardActions(onNext = { onEnterFrom(item) }),
                                                 modifier = Modifier
@@ -651,6 +649,7 @@ fun DescriptionEditorDialog(
                                                     .padding(vertical = 8.dp)
                                                     .testTag("description_block_$index"),
                                             )
+                                            }
                                             }
                                         }
                                     }

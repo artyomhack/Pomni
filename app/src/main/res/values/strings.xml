@@ -1,4 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pomni</string>
+
+    <!-- Список напоминаний -->
+    <string name="add_symbol">+</string>
+    <string name="empty_state">Пока нет напоминаний</string>
+    <string name="show_completed">Показывать выполненные</string>
+    <string name="completed_section">Выполненные</string>
+    <string name="overdue">Просрочено</string>
+
+    <!-- Срочность -->
+    <string name="urgency_title">Срочность</string>
+    <string name="urgency_normal">Обычное</string>
+    <string name="urgency_important">Важное</string>
+    <string name="urgency_urgent">Срочное</string>
+
+    <!-- Повтор -->
+    <string name="recurrence_title">Повтор</string>
+    <string name="recurrence_none">Не повторять</string>
+    <string name="recurrence_daily">Каждый день</string>
+    <string name="recurrence_weekly">Каждую неделю</string>
+    <string name="recurrence_monthly">Каждый месяц</string>
+    <string name="recurrence_custom_days">В выбранные дни</string>
+    <string name="day_mon">Пн</string>
+    <string name="day_tue">Вт</string>
+    <string name="day_wed">Ср</string>
+    <string name="day_thu">Чт</string>
+    <string name="day_fri">Пт</string>
+    <string name="day_sat">Сб</string>
+    <string name="day_sun">Вс</string>
+    <string name="repeat_days_error">Выберите хотя бы один день недели</string>
+
+    <!-- Тематика -->
+    <string name="topic_title">Тематика</string>
+    <string name="topic_none">Без темы</string>
+    <string name="topic_new_label">Новая тема</string>
+
+    <!-- Форма напоминания -->
+    <string name="require_photo_label">Нужно фото-подтверждение</string>
+    <string name="text_field_label">Текст напоминания</string>
+    <string name="text_error_empty">Введите текст напоминания</string>
+    <string name="text_error_too_long">Текст должен быть не длиннее 500 символов</string>
+    <string name="due_field_label">Дата и время</string>
+    <string name="due_field_placeholder">выберите дату и время</string>
+    <string name="due_error_required">Выберите дату и время</string>
+    <string name="due_error_in_past">Дата и время уже прошли</string>
+    <string name="save">Сохранить</string>
+    <string name="delete">Удалить</string>
+    <string name="delete_title">Удалить напоминание?</string>
+    <string name="delete_message">Напоминание будет удалено безвозвратно.</string>
+    <string name="confirm_delete">Удалить</string>
+    <string name="cancel">Отмена</string>
+    <string name="ok">ОК</string>
+    <string name="edit_title_new">Новое напоминание</string>
+    <string name="edit_title_existing">Редактирование</string>
 </resources>

@@ -8,12 +8,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ReminderDao {
+    @Query("SELECT * FROM reminders WHERE isCompleted = 0 ORDER BY dueAtUtc ASC")
     fun observeActive(): Flow<List<Reminder>>
 
+    @Query("SELECT * FROM reminders WHERE isCompleted = 1 ORDER BY dueAtUtc ASC")
     fun observeCompleted(): Flow<List<Reminder>>
 
+    @Query("SELECT * FROM reminders WHERE id = :id")
     suspend fun getById(id: Long): Reminder?
 
+    @Query("SELECT * FROM reminders WHERE isCompleted = 0")
     suspend fun getActive(): List<Reminder>
 
     @Insert

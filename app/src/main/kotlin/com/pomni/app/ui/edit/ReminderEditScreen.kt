@@ -1,0 +1,376 @@
+package com.pomni.app.ui.edit
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pomni.app.R
+import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Urgency
+import com.pomni.app.ui.dayLabelRes
+import com.pomni.app.ui.formatDueAt
+import com.pomni.app.ui.recurrenceLabelRes
+import com.pomni.app.ui.urgencyLabelRes
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ReminderEditScreen(
+    viewModel: ReminderEditViewModel,
+    onDone: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(state.isSaved, state.isDeleted) {
+        if (state.isSaved || state.isDeleted) {
+            onDone()
+        }
+    }
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var pendingDateMillis by remember { mutableStateOf<Long?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        stringResource(
+                            if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
+                        ),
+                    )
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = state.text,
+                onValueChange = viewModel::onTextChange,
+                label = { Text(stringResource(R.string.text_field_label)) },
+                isError = state.textError != null,
+                supportingText = state.textError?.let { error ->
+                    { Text(stringResource(errorRes(error))) }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reminder_text_field"),
+            )
+
+            val dueLabel = state.dueAtUtc?.let { formatDueAt(it) }
+                ?: stringResource(R.string.due_field_placeholder)
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reminder_due_field"),
+            ) {
+                Text("${stringResource(R.string.due_field_label)}: $dueLabel")
+            }
+            if (state.dueAtError != null) {
+                Text(
+                    text = stringResource(errorRes(state.dueAtError!!)),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.urgency_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Urgency.entries.forEach { urgency ->
+                    FilterChip(
+                        selected = state.urgency == urgency,
+                        onClick = { viewModel.onUrgencyChange(urgency) },
+                        label = { Text(stringResource(urgencyLabelRes(urgency))) },
+                        modifier = Modifier.testTag("urgency_option_${urgency.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.recurrence_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Box {
+                var expanded by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recurrence_selector"),
+                ) {
+                    Text(stringResource(recurrenceLabelRes(state.recurrence)))
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    Recurrence.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(recurrenceLabelRes(option))) },
+                            onClick = {
+                                viewModel.onRecurrenceChange(option)
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            if (state.recurrence == Recurrence.CUSTOM_DAYS) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DayOfWeek.values().forEach { day ->
+                        FilterChip(
+                            selected = day in state.repeatDays,
+                            onClick = { viewModel.onRepeatDayToggle(day) },
+                            label = { Text(stringResource(dayLabelRes(day))) },
+                            modifier = Modifier.testTag("repeat_day_${day.value}"),
+                        )
+                    }
+                }
+                if (state.repeatDaysError != null) {
+                    Text(
+                        text = stringResource(errorRes(state.repeatDaysError!!)),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.topic_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            val selectedTopicName = state.topics.firstOrNull { it.id == state.topicId }?.name
+                ?: stringResource(R.string.topic_none)
+            Box {
+                var expanded by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("topic_selector"),
+                ) {
+                    Text(selectedTopicName)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.topic_none)) },
+                        onClick = {
+                            viewModel.onTopicSelect(null)
+                            expanded = false
+                        },
+                    )
+                    state.topics.forEach { topic ->
+                        DropdownMenuItem(
+                            text = { Text(topic.name) },
+                            onClick = {
+                                viewModel.onTopicSelect(topic.id)
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = state.newTopicName,
+                onValueChange = viewModel::onNewTopicNameChange,
+                label = { Text(stringResource(R.string.topic_new_label)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("topic_new_field"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = state.requirePhotoConfirmation,
+                    onCheckedChange = viewModel::onRequirePhotoChange,
+                    modifier = Modifier.testTag("require_photo_checkbox"),
+                )
+                Text(stringResource(R.string.require_photo_label))
+            }
+
+            Button(
+                onClick = { viewModel.save() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_button"),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+
+            if (state.reminderId != null) {
+                OutlinedButton(
+                    onClick = { showDeleteDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("delete_button"),
+                ) {
+                    Text(stringResource(R.string.delete))
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val initialDateMillis = state.dueAtUtc?.let { dueAt ->
+            Instant.ofEpochMilli(dueAt)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selected = datePickerState.selectedDateMillis
+                        showDatePicker = false
+                        if (selected != null) {
+                            pendingDateMillis = selected
+                            showTimePicker = true
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val initialTime = state.dueAtUtc?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime()
+        } ?: LocalTime.of(9, 0)
+        val timePickerState = rememberTimePickerState(
+            initialHour = initialTime.hour,
+            initialMinute = initialTime.minute,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val dateMillis = pendingDateMillis
+                        showTimePicker = false
+                        if (dateMillis != null) {
+                            val localDate = Instant.ofEpochMilli(dateMillis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            val localDateTime = LocalDateTime.of(
+                                localDate,
+                                LocalTime.of(timePickerState.hour, timePickerState.minute),
+                            )
+                            viewModel.onDueAtChange(localDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            text = { TimePicker(state = timePickerState) },
+        )
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text(stringResource(R.string.delete_title)) },
+            text = { Text(stringResource(R.string.delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        viewModel.delete()
+                    },
+                    modifier = Modifier.testTag("delete_confirm_button"),
+                ) {
+                    Text(stringResource(R.string.confirm_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+private fun errorRes(error: FormError): Int = when (error) {
+    FormError.TEXT_EMPTY -> R.string.text_error_empty
+    FormError.TEXT_TOO_LONG -> R.string.text_error_too_long
+    FormError.DUE_REQUIRED -> R.string.due_error_required
+    FormError.DUE_IN_PAST -> R.string.due_error_in_past
+    FormError.REPEAT_DAYS_REQUIRED -> R.string.repeat_days_error
+}

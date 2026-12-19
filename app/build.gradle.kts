@@ -1,6 +1,7 @@
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
+  alias(libs.plugins.ksp)
 }
 
 android {
@@ -48,6 +49,10 @@ kotlin {
   jvmToolchain(17)
 }
 
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
@@ -56,6 +61,8 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.lifecycle.runtime.compose)
 
   // Compose
   implementation(libs.androidx.compose.ui)
@@ -64,9 +71,10 @@ dependencies {
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  // Room (KSP-плагин, room-compiler и schemaLocation — разработчику по спецификации)
+  // Room
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.room.ktx)
+  ksp(libs.androidx.room.compiler)
 
   // Unit tests
   testImplementation(libs.junit)

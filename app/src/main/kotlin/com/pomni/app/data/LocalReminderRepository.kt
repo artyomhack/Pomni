@@ -15,15 +15,15 @@ class LocalReminderRepository(
     private val topicDao: TopicDao,
     private val clock: Clock,
 ) : ReminderRepository {
-    override fun observeActive(): Flow<List<Reminder>> = TODO()
+    override fun observeActive(): Flow<List<Reminder>> = reminderDao.observeActive()
 
-    override fun observeCompleted(): Flow<List<Reminder>> = TODO()
+    override fun observeCompleted(): Flow<List<Reminder>> = reminderDao.observeCompleted()
 
-    override fun observeTopics(): Flow<List<Topic>> = TODO()
+    override fun observeTopics(): Flow<List<Topic>> = topicDao.observeAll()
 
-    override suspend fun getReminder(id: Long): Reminder? = TODO()
+    override suspend fun getReminder(id: Long): Reminder? = reminderDao.getById(id)
 
-    override suspend fun getActiveReminders(): List<Reminder> = TODO()
+    override suspend fun getActiveReminders(): List<Reminder> = reminderDao.getActive()
 
     override suspend fun createReminder(
         text: String,
@@ -33,17 +33,60 @@ class LocalReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
-    ): Long = TODO()
+    ): Long = reminderDao.insert(
+        Reminder(
+            text = text,
+            dueAtUtc = dueAtUtc,
+            urgency = urgency,
+            topicId = topicId,
+            recurrence = recurrence,
+            repeatDays = if (recurrence == Recurrence.CUSTOM_DAYS) repeatDays else emptySet(),
+            requirePhotoConfirmation = requirePhotoConfirmation,
+            createdAtUtc = clock.millis(),
+        ),
+    )
 
-    override suspend fun updateReminder(reminder: Reminder) = TODO()
+    override suspend fun updateReminder(reminder: Reminder) {
+        reminderDao.update(reminder)
+    }
 
-    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean = TODO()
+    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
+        val current = reminderDao.getById(id) ?: return false
+        if (current.requirePhotoConfirmation && photoPath.isNullOrBlank()) {
+            throw PhotoRequiredException("Photo confirmation is required to complete reminder $id")
+        }
+        reminderDao.update(current.copy(isCompleted = true, completionPhotoPath = photoPath))
+        return true
+    }
 
-    override suspend fun setCompleted(id: Long, completed: Boolean) = TODO()
+    override suspend fun setCompleted(id: Long, completed: Boolean) {
+        if (completed) {
+            completeReminder(id, null)
+            return
+        }
+        val current = reminderDao.getById(id) ?: return
+        reminderDao.update(current.copy(isCompleted = false, completionPhotoPath = null))
+    }
 
-    override suspend fun deleteReminder(id: Long) = TODO()
+    override suspend fun deleteReminder(id: Long) {
+        reminderDao.deleteById(id)
+    }
 
-    override suspend fun getOrCreateTopic(name: String): Long = TODO()
+    override suspend fun getOrCreateTopic(name: String): Long {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Topic name must not be blank" }
+        topicDao.findByName(trimmed)?.let { return it.id }
+        val insertedId = topicDao.insert(Topic(name = trimmed, createdAtUtc = clock.millis()))
+        if (insertedId > 0) return insertedId
+        return topicDao.findByName(trimmed)?.id
+            ?: error("Не удалось создать тему \"$trimmed\"")
+    }
 
-    override suspend fun ensureDefaultTopics() = TODO()
+    override suspend fun ensureDefaultTopics() {
+        for (name in DefaultTopics.NAMES) {
+            if (topicDao.findByName(name) == null) {
+                topicDao.insert(Topic(name = name, createdAtUtc = clock.millis()))
+            }
+        }
+    }
 }

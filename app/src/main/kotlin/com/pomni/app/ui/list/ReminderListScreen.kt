@@ -629,12 +629,13 @@ private fun DateStripDay(
     activeCount: Int,
     onClick: () -> Unit,
 ) {
+    val darkSelected = isSelected && !isToday
     val container = when {
-        isSelected -> MaterialTheme.colorScheme.primary
         isToday -> MaterialTheme.colorScheme.outline
+        isSelected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.surface
     }
-    val content = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val content = if (darkSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
     val shape = RoundedCornerShape(percent = 50)
     Column(
@@ -657,12 +658,12 @@ private fun DateStripDay(
             color = content,
         )
         if (activeCount > 0) {
-            val badgeContainer = if (isSelected) {
+            val badgeContainer = if (darkSelected) {
                 MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.primary
             }
-            val badgeContent = if (isSelected) {
+            val badgeContent = if (darkSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onPrimary

@@ -151,7 +151,7 @@ class DescriptionEditorLogicTest {
     }
 
     @Test
-    fun `insert paragraph after line above voice skips voice blocks`() {
+    fun `insert paragraph after line above voice inserts before voice blocks`() {
         val blocks = listOf(
             editable(1, DescriptionBlock.Paragraph("Текст")),
             editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
@@ -160,11 +160,11 @@ class DescriptionEditorLogicTest {
         )
         val (updated, newId) = insertBlockAfterActive(blocks, activeId = 1, newBlock = DescriptionBlock.Paragraph(""), newId = 5)
         assertEquals(5L, newId)
-        assertEquals(listOf(1L, 2L, 3L, 5L, 4L), updated.map { it.id })
+        assertEquals(listOf(1L, 5L, 2L, 3L, 4L), updated.map { it.id })
     }
 
     @Test
-    fun `insert block without skip goes immediately after active`() {
+    fun `insert block with skipVoice inserts after voice group`() {
         val blocks = listOf(
             editable(1, DescriptionBlock.Paragraph("Текст")),
             editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
@@ -174,9 +174,9 @@ class DescriptionEditorLogicTest {
             activeId = 1,
             newBlock = DescriptionBlock.ChecklistItem(""),
             newId = 9,
-            skipVoice = false,
+            skipVoice = true,
         )
-        assertEquals(listOf(1L, 9L, 2L), updated.map { it.id })
+        assertEquals(listOf(1L, 2L, 9L), updated.map { it.id })
     }
 
     @Test
@@ -187,5 +187,55 @@ class DescriptionEditorLogicTest {
         )
         val (updated, _) = insertBlockAfterActive(blocks, activeId = 2, newBlock = DescriptionBlock.Paragraph(""), newId = 6)
         assertEquals(listOf(1L, 2L, 6L), updated.map { it.id })
+    }
+
+    @Test
+    fun `recording voice on empty line replaces it without blank line above`() {
+        val blocks = listOf(editable(1, DescriptionBlock.Paragraph("")))
+        val note = DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)
+        val result = insertVoiceAfterActive(blocks, activeId = 1, note = note, nextId = 2)
+        assertEquals(listOf(2L, 3L), result.blocks.map { it.id })
+        assertEquals(note, result.blocks.first().block)
+        assertEquals("", (result.blocks.last().block as DescriptionBlock.Paragraph).text)
+        assertEquals(3L, result.focusBlockId)
+        assertEquals(4L, result.nextId)
+    }
+
+    @Test
+    fun `recording voice on empty line before text focuses existing line below voice`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("")),
+            editable(2, DescriptionBlock.Paragraph("Текст")),
+        )
+        val note = DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)
+        val result = insertVoiceAfterActive(blocks, activeId = 1, note = note, nextId = 3)
+        assertEquals(listOf(3L, 2L), result.blocks.map { it.id })
+        assertEquals(note, result.blocks.first().block)
+        assertEquals(2L, result.focusBlockId)
+        assertEquals(4L, result.nextId)
+    }
+
+    @Test
+    fun `recording voice on non empty line keeps text above and adds line below`() {
+        val blocks = listOf(editable(1, DescriptionBlock.Paragraph("Привет")))
+        val note = DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)
+        val result = insertVoiceAfterActive(blocks, activeId = 1, note = note, nextId = 2)
+        assertEquals(listOf(1L, 2L, 3L), result.blocks.map { it.id })
+        assertEquals("Привет", (result.blocks.first().block as DescriptionBlock.Paragraph).text)
+        assertEquals(note, result.blocks[1].block)
+        assertEquals(3L, result.focusBlockId)
+    }
+
+    @Test
+    fun `recording voice after text before existing voices inserts into voice group`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Текст")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.Paragraph("Ниже")),
+        )
+        val note = DescriptionBlock.VoiceNote("voice_notes/b.m4a", 2000L)
+        val result = insertVoiceAfterActive(blocks, activeId = 1, note = note, nextId = 4)
+        assertEquals(listOf(1L, 2L, 4L, 3L), result.blocks.map { it.id })
+        assertEquals(3L, result.focusBlockId)
     }
 }

@@ -19,6 +19,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.ui.theme.PomniTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,13 +37,16 @@ class DescriptionEditorDialogTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun setEditor(blocks: List<DescriptionBlock>) {
+    private fun setEditor(
+        blocks: List<DescriptionBlock>,
+        onSave: (List<DescriptionBlock>) -> Unit = {},
+    ) {
         composeRule.setContent {
             PomniTheme {
                 DescriptionEditorDialog(
                     initialBlocks = blocks,
                     onDismiss = {},
-                    onSave = {},
+                    onSave = onSave,
                 )
             }
         }
@@ -109,6 +114,57 @@ class DescriptionEditorDialogTest {
         composeRule.onNodeWithTag("description_block_0").performTextInput("!")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве!")
+    }
+
+    @Test
+    fun `arrow up from line below leading voice creates cursor line before voice`() {
+        var saved: List<DescriptionBlock>? = null
+        setEditor(
+            listOf(
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+            onSave = { saved = it },
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.DirectionUp) }
+        composeRule.waitForIdle()
+
+        // Над голосовым появляется строка с курсором — голосовое сдвигается ниже.
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_voice_block_1").assertExists()
+        composeRule.onNodeWithTag("description_block_0").performTextInput("До")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_save").performClick()
+        composeRule.waitForIdle()
+
+        val result = saved!!
+        assertEquals(2, result.size)
+        assertEquals("До", (result[0] as DescriptionBlock.Paragraph).text)
+        assertTrue(result[1] is DescriptionBlock.VoiceNote)
+    }
+
+    @Test
+    fun `enter on line above voice inserts line before voice shifting it down`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.Paragraph("Верх"),
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph("Низ"),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_block_0").performKeyInput { pressKey(Key.Enter) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Верх")
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+        composeRule.onNodeWithTag("description_voice_block_2").assertExists()
+        composeRule.onNodeWithTag("description_block_3").assertTextEquals("Низ")
     }
 
     @Test

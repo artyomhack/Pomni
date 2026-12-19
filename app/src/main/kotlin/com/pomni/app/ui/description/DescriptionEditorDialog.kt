@@ -1,4 +1,7 @@
 package com.pomni.app.ui.description
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.mutableStateMapOf
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -92,6 +95,15 @@ fun DescriptionEditorDialog(
     var activeId by remember { mutableStateOf(blocks.first().id) }
     var pendingFocusId by remember { mutableStateOf<Long?>(null) }
     val focusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
+    val textSelections = remember { mutableStateMapOf<Long, TextRange>() }
+
+    fun focusTextBlock(id: Long) {
+        val text = blocks.firstOrNull { it.id == id }?.block?.text.orEmpty()
+        textSelections[id] = TextRange(text.length)
+        activeId = id
+        pendingFocusId = id
+        focusRequesters[id]?.requestFocus()
+    }
     var isRecording by remember { mutableStateOf(false) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recordStartedAt by remember { mutableLongStateOf(0L) }
@@ -450,8 +462,7 @@ fun DescriptionEditorDialog(
                                                         }
                                                     val target = previousText ?: nextText
                                                     if (target != null) {
-                                                        activeId = target.id
-                                                        pendingFocusId = target.id
+                                                        focusTextBlock(target.id)
                                                     } else {
                                                         activeId = remaining.firstOrNull()?.id ?: 0L
                                                     }
@@ -492,18 +503,25 @@ fun DescriptionEditorDialog(
                                                 )
                                             }
                                             BasicTextField(
-                                                value = block.text,
-                                                onValueChange = { newText ->
-                                                    blocks = blocks.map {
-                                                        if (it.id == item.id) {
-                                                            val updated = when (val b = it.block) {
-                                                                is DescriptionBlock.Paragraph -> b.copy(text = newText.replace('\n', ' '))
-                                                                is DescriptionBlock.ChecklistItem -> b.copy(text = newText.replace('\n', ' '))
-                                                                is DescriptionBlock.VoiceNote -> b
+                                                value = TextFieldValue(
+                                                    text = block.text,
+                                                    selection = textSelections[item.id] ?: TextRange(block.text.length),
+                                                ),
+                                                onValueChange = { newValue ->
+                                                    textSelections[item.id] = newValue.selection
+                                                    val newText = newValue.text.replace('\n', ' ')
+                                                    if (newText != block.text) {
+                                                        blocks = blocks.map {
+                                                            if (it.id == item.id) {
+                                                                val updated = when (val b = it.block) {
+                                                                    is DescriptionBlock.Paragraph -> b.copy(text = newText)
+                                                                    is DescriptionBlock.ChecklistItem -> b.copy(text = newText)
+                                                                    is DescriptionBlock.VoiceNote -> b
+                                                                }
+                                                                it.copy(block = updated)
+                                                            } else {
+                                                                it
                                                             }
-                                                            it.copy(block = updated)
-                                                        } else {
-                                                            it
                                                         }
                                                     }
                                                 },
@@ -537,8 +555,7 @@ fun DescriptionEditorDialog(
                                                                     .lastOrNull(isText)
                                                             }
                                                             if (target != null) {
-                                                                activeId = target.id
-                                                                pendingFocusId = target.id
+                                                                focusTextBlock(target.id)
                                                                 true
                                                             } else {
                                                                 false
@@ -552,8 +569,7 @@ fun DescriptionEditorDialog(
                                                                 }
                                                             if (previousText != null) {
                                                                 blocks = blocks.filterNot { it.id == item.id }
-                                                                activeId = previousText.id
-                                                                pendingFocusId = previousText.id
+                                                                focusTextBlock(previousText.id)
                                                                 true
                                                             } else {
                                                                 false

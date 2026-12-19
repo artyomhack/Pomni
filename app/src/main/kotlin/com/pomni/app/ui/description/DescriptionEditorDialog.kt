@@ -566,7 +566,17 @@ fun DescriptionEditorDialog(
                                                                 false
                                                             }
                                                         } else if (event.key == Key.Backspace) {
-                                                            deleteBackwardFrom(item.id)
+                                                            val liveText = blocks.firstOrNull { it.id == item.id }
+                                                                ?.block?.text.orEmpty()
+                                                            val selection = textSelections[item.id]
+                                                                ?: TextRange(liveText.length)
+                                                            if (selection.collapsed && selection.start == 0) {
+                                                                deleteBackwardFrom(item.id)
+                                                            } else {
+                                                                // Внутри строки и для выделения — штатное удаление
+                                                                // BasicTextField (с повтором при удержании).
+                                                                false
+                                                            }
                                                         } else {
                                                             false
                                                         }

@@ -40,5 +40,22 @@ interface ReminderRepository {
 
     suspend fun getOrCreateTopic(name: String): Long
 
+    suspend fun createTopic(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult
+
+    suspend fun updateTopic(
+        id: Long,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult
+
+    suspend fun deleteTopic(id: Long)
+
     suspend fun ensureDefaultTopics()
 }

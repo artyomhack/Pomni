@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.pomni.app.data.TopicColorKeys
+import com.pomni.app.data.TopicIconKeys
 import java.time.DayOfWeek
 
 enum class Urgency { NORMAL, IMPORTANT, URGENT }
@@ -18,6 +20,9 @@ data class Topic(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAtUtc: Long,
+    val iconKey: String = TopicIconKeys.OTHER,
+    val colorKey: String = TopicColorKeys.BLUE,
+    val customIconPath: String? = null,
 )
 
 @Entity(
@@ -42,6 +47,7 @@ data class Reminder(
     val recurrence: Recurrence = Recurrence.NONE,
     val repeatDays: Set<DayOfWeek> = emptySet(),
     val requirePhotoConfirmation: Boolean = false,
+    val alarmEnabled: Boolean = false,
     val completionPhotoPath: String? = null,
     val createdAtUtc: Long,
     val completedAtUtc: Long? = null,

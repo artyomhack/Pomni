@@ -34,6 +34,8 @@ interface ReminderRepository {
 
     suspend fun setCompleted(id: Long, completed: Boolean)
 
+    suspend fun updateCompletionComment(id: Long, comment: String?)
+
     suspend fun deleteReminder(id: Long)
 
     suspend fun getOrCreateTopic(name: String): Long

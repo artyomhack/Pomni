@@ -1,31 +1,23 @@
-/*
- * Copyright 2026 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package com.pomni.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-//Light Colors
-val primaryLight = Color(0xFF00506E)
-val primaryContainerLight = Color(0xFF23759B)
-val secondaryLight = Color(0xFF486271)
-val tertiaryLight = Color(0xFF613A73)
+// T-2 light palette (reference: main_frame.png / form_task_example.png)
+val PomniBackground = Color(0xFFE5E2DB)
+val PomniSurface = Color(0xFFFFFFFF)
+val PomniInk = Color(0xFF111111)
+val PomniField = Color(0xFFF8F8F8)
+val PomniPrimary = Color(0xFF101010)
+val PomniOnPrimary = Color(0xFFFFFFFF)
+val PomniMuted = Color(0xFF8A8A8A)
+val PomniOutline = Color(0xFFD9D6CF)
 
-//Dark Colors
-val primaryDark = Color(0xFF87CFF9)
-val primaryContainerDark = Color(0xFF005C7D)
-val secondaryDark = Color(0xFFB0CADC)
-val tertiaryDark = Color(0xFFE6B5F8)
+// T-2 dark palette (derived from the same roles)
+val PomniBackgroundDark = Color(0xFF1B1A18)
+val PomniSurfaceDark = Color(0xFF242320)
+val PomniInkDark = Color(0xFFF2EFE9)
+val PomniFieldDark = Color(0xFF2C2B28)
+val PomniPrimaryDark = Color(0xFFF2EFE9)
+val PomniOnPrimaryDark = Color(0xFF111111)
+val PomniMutedDark = Color(0xFFA8A59F)
+val PomniOutlineDark = Color(0xFF3A3936)

@@ -6,12 +6,24 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,7 +38,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -42,15 +59,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pomni.app.AppContainer
+import com.pomni.app.R
+import com.pomni.app.ui.calendar.CalendarScreen
+import com.pomni.app.ui.calendar.CalendarViewModel
 import com.pomni.app.ui.edit.ReminderEditScreen
 import com.pomni.app.ui.edit.ReminderEditViewModel
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
+import com.pomni.app.ui.list.VoiceInputViewModel
 import kotlinx.coroutines.launch
 
 private const val NO_REMINDER_ID = 0L
 private const val PREFS_NAME = "pomni_prefs"
 private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+
+enum class AppTab { REMINDERS, CALENDAR }
 
 @Composable
 fun PomniApp(container: AppContainer) {
@@ -59,6 +82,61 @@ fun PomniApp(container: AppContainer) {
     var editOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
+    var pendingVoiceText by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(AppTab.REMINDERS) }
+
+    val voiceViewModel: VoiceInputViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { VoiceInputViewModel(container.speechToText) }
+        },
+    )
+    val calendarViewModel: CalendarViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { CalendarViewModel(container.repository, container.clock, container.zone) }
+        },
+    )
+    val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val voiceErrorMessages = mapOf(
+        SpeechRecognizer.ERROR_NO_MATCH to stringResource(R.string.speech_error_no_match),
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT to stringResource(R.string.speech_error_timeout),
+        SpeechRecognizer.ERROR_NETWORK to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to stringResource(R.string.speech_error_permission),
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
+    )
+    val genericVoiceError = stringResource(R.string.speech_error_generic)
+    LaunchedEffect(Unit) {
+        voiceViewModel.prepareOfflineModels()
+    }
+    // Результат и ошибка голоса обрабатываются здесь, а не в ReminderListScreen: голосовая VM
+    // живёт на уровне Activity и переживает открытие формы. Результат, пришедший при уже открытой
+    // форме, не должен открывать вторую форму задним числом.
+    LaunchedEffect(voiceState.resultText, editOpen) {
+        val text = voiceState.resultText
+        if (text != null) {
+            voiceViewModel.consumeResult()
+            if (!editOpen) {
+                pendingVoiceText = text
+                editReminderId = NO_REMINDER_ID
+                editSession += 1
+                tab = AppTab.REMINDERS
+                editOpen = true
+            }
+        }
+    }
+    LaunchedEffect(voiceState.hasError, editOpen) {
+        if (voiceState.hasError) {
+            val code = voiceState.errorCode
+            voiceViewModel.consumeError()
+            if (!editOpen) {
+                val message = voiceErrorMessages[code] ?: genericVoiceError
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        }
+    }
 
     var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExact()) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
@@ -117,47 +195,131 @@ fun PomniApp(container: AppContainer) {
     }
 
     if (!editOpen) {
-        val listViewModel: ReminderListViewModel = viewModel(
-            factory = viewModelFactory {
-                initializer { ReminderListViewModel(container.repository) }
-            },
-        )
         val topicsFlow = remember(container) { container.repository.observeTopics() }
         val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-        ReminderListScreen(
-            viewModel = listViewModel,
-            photoStore = container.photoStore,
-            topics = topics,
-            canScheduleExact = canScheduleExact,
-            notificationsEnabled = notificationsEnabled,
-            onRequestExactAlarmPermission = openExactAlarmSettings,
-            onOpenNotificationSettings = openNotificationSettings,
-            onAddClick = {
-                editReminderId = NO_REMINDER_ID
-                editSession += 1
-                editOpen = true
-            },
-            onReminderClick = { id ->
-                editReminderId = id
-                editSession += 1
-                editOpen = true
-            },
-        )
+        val bottomNav: @Composable () -> Unit = {
+            PomniBottomNav(selected = tab, onSelect = { tab = it })
+        }
+        when (tab) {
+            AppTab.REMINDERS -> {
+                val listViewModel: ReminderListViewModel = viewModel(
+                    factory = viewModelFactory {
+                        initializer { ReminderListViewModel(container.repository) }
+                    },
+                )
+                ReminderListScreen(
+                    viewModel = listViewModel,
+                    voiceViewModel = voiceViewModel,
+                    photoStore = container.photoStore,
+                    topics = topics,
+                    canScheduleExact = canScheduleExact,
+                    notificationsEnabled = notificationsEnabled,
+                    snackbarHostState = snackbarHostState,
+                    bottomBar = bottomNav,
+                    onRequestExactAlarmPermission = openExactAlarmSettings,
+                    onOpenNotificationSettings = openNotificationSettings,
+                    onAddClick = {
+                        voiceViewModel.cancelRecognition()
+                        pendingVoiceText = ""
+                        editReminderId = NO_REMINDER_ID
+                        editSession += 1
+                        editOpen = true
+                    },
+                    onReminderClick = { id ->
+                        voiceViewModel.cancelRecognition()
+                        pendingVoiceText = ""
+                        editReminderId = id
+                        editSession += 1
+                        editOpen = true
+                    },
+                )
+            }
+            AppTab.CALENDAR -> {
+                BackHandler { tab = AppTab.REMINDERS }
+                CalendarScreen(
+                    viewModel = calendarViewModel,
+                    photoStore = container.photoStore,
+                    topics = topics,
+                    bottomBar = bottomNav,
+                    zone = container.zone,
+                )
+            }
+        }
     } else {
-        BackHandler { editOpen = false }
+        BackHandler {
+            editOpen = false
+            tab = AppTab.REMINDERS
+        }
         val session = editSession
         val reminderId = editReminderId.takeIf { it != NO_REMINDER_ID }
         key(session) {
             ReminderEditRoute(
                 container = container,
                 reminderId = reminderId,
+                initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
                 onDone = { saved ->
                     editOpen = false
+                    pendingVoiceText = ""
+                    tab = AppTab.REMINDERS
                     if (saved) requestNotificationPermissionIfNeeded()
                 },
             )
         }
     }
+}
+
+@Composable
+private fun PomniBottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .testTag("bottom_nav")
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PomniNavTab(
+                label = stringResource(R.string.tab_reminders),
+                selected = selected == AppTab.REMINDERS,
+                onClick = { onSelect(AppTab.REMINDERS) },
+                modifier = Modifier.testTag("tab_reminders"),
+            )
+            PomniNavTab(
+                label = stringResource(R.string.tab_calendar),
+                selected = selected == AppTab.CALENDAR,
+                onClick = { onSelect(AppTab.CALENDAR) },
+                modifier = Modifier.testTag("tab_calendar"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PomniNavTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val foreground = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = foreground,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+    )
 }
 
 private fun areNotificationsEnabled(context: Context): Boolean =
@@ -167,6 +329,7 @@ private fun areNotificationsEnabled(context: Context): Boolean =
 private fun ReminderEditRoute(
     container: AppContainer,
     reminderId: Long?,
+    initialText: String?,
     onDone: (Boolean) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
@@ -184,14 +347,16 @@ private fun ReminderEditRoute(
             },
         )
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(reminderId) {
+        LaunchedEffect(reminderId, initialText) {
             editViewModel.start(reminderId)
+            if (!initialText.isNullOrBlank()) {
+                editViewModel.onTranscribedText(initialText)
+            }
             started = true
         }
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
-                speechToText = container.speechToText,
                 onDone = onDone,
             )
         } else {

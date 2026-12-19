@@ -7,6 +7,7 @@
     <string name="empty_state">Пока нет напоминаний</string>
     <string name="show_completed">Показывать выполненные</string>
     <string name="completed_section">Выполненные</string>
+    <string name="status_completed">Выполнено</string>
     <string name="overdue">Просрочено</string>
 
     <!-- Срочность -->
@@ -39,9 +40,13 @@
     <!-- Форма напоминания -->
     <string name="require_photo_label">Нужно фото-подтверждение</string>
     <string name="text_field_label">Текст напоминания</string>
+    <string name="required_mark">*</string>
     <string name="text_error_empty">Введите текст напоминания</string>
     <string name="text_error_too_long">Текст должен быть не длиннее 500 символов</string>
     <string name="due_field_label">Дата и время</string>
+    <string name="date_strip_more">Дальше</string>
+    <string name="topic_clear_symbol">×</string>
+    <string name="topic_clear">Очистить тему</string>
     <string name="due_field_placeholder">выберите дату и время</string>
     <string name="due_error_required">Выберите дату и время</string>
     <string name="due_error_in_past">Дата и время уже прошли</string>
@@ -74,4 +79,27 @@
     <string name="speech_error_language">Язык не поддерживается распознаванием.</string>
     <string name="speech_error_unavailable">Распознавание речи недоступно на устройстве.</string>
     <string name="speech_error_generic">Не удалось распознать речь. Попробуйте ещё раз.</string>
+
+    <!-- Нижняя навигация -->
+    <string name="tab_reminders">Напоминания</string>
+    <string name="tab_calendar">Календарь</string>
+
+    <!-- Календарь-архив -->
+    <string name="calendar_title">Календарь</string>
+    <string name="calendar_empty_all">Пока нет напоминаний</string>
+    <string name="calendar_empty_day">В этот день ничего нет</string>
+    <string name="calendar_section_planned">Запланировано</string>
+    <string name="calendar_section_completed">Выполнено</string>
+    <string name="calendar_prev_month">Предыдущий месяц</string>
+    <string name="calendar_next_month">Следующий месяц</string>
+    <string name="calendar_prev_symbol">‹</string>
+    <string name="calendar_next_symbol">›</string>
+
+    <!-- Комментарий к выполнению -->
+    <string name="comment_title">Комментарий</string>
+    <string name="comment_skip">Пропустить</string>
+    <string name="comment_skip_edit">Отмена</string>
+    <string name="comment_save">Сохранить</string>
+    <string name="comment_edit">Редактировать комментарий</string>
+    <string name="comment_edit_action">Комментарий</string>
 </resources>

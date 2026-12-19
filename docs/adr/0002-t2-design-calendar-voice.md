@@ -1,0 +1,26 @@
+# ADR-0002. T-2: дизайн-система, календарь-архив, лента даты/времени и голос с главного экрана
+
+- Статус: принято (утверждено человеком 2026-12-19)
+- Связано: `docs/adr/0001-stack-and-architecture.md`, `docs/architecture.md` §§3–4, 6–9
+
+## Контекст
+
+После T-1 человек попросил: редизайн по присланным референсам (выбрать наиболее подходящий), архив выполненных дел с фото и комментарием (вкладка-календарь), замену выбора даты/времени диалогами-«часами» на горизонтальные ленты, перенос голосового ввода на главный экран с открытием формы по распознанному тексту и совместное распознавание RU+EN. T-2 — класс L: меняется схема данных (Room v1→v2 с миграцией) и контракт репозитория; новые зависимости не добавляются.
+
+## Решения
+
+1. **Дизайн-система.** Остаёмся на Material 3, переопределяя токены темы (`ColorScheme` + `Shapes` + `Typography`): светлая палитра по референсам (фон `#E5E2DB`, поверхность `#FFFFFF`, текст `#111111`, поля `#F8F8F8`, primary `#101010`, вторичный `#8A8A8A`), производная тёмная схема по тем же ролям, скругления 12/16/24/32 dp, крупная жирная типографика заголовков. `dynamicColor` выключен. `calendar_archive.png` (синий/жёлтый) отклонён.
+2. **Навигация.** Две вкладки (`REMINDERS`, `CALENDAR`) + форма поверх, состояние в `PomniApp`; плавающая нижняя навигация-pill; библиотека навигации не добавляется. Вкладка «Календарь» — архив выполненных: сетка месяца 42 ячейки (неделя с понедельника), список за выбранный день, миниатюры фото, комментарий. Данные — существующий `observeCompleted()`; группировка по локальной дате `completedAtUtc ?: dueAtUtc` (старые выполненные показываются по `dueAtUtc`). Полноэкранный просмотр фото и фильтры — вне MVP.
+3. **Дата и время лентой.** Вместо `DatePickerDialog`/`TimePicker` — две горизонтальные ленты: дат (сегодня + 14 дней + «Дальше») и времени (слоты по 15 минут, 24ч, snapping). Геометрия и вычисления — чистые функции (`dateStripDays`, `extendDateStrip`, `timeSlots`, `dueAtMillis`, `firstAllowedSlot`), ViewModel и валидация даты не меняются (`onDueAtChange` сохранён; прошедшие слоты отдаёт существующая `DUE_IN_PAST`).
+4. **Room v2 и миграция.** В `reminders` добавляются `completedAtUtc` (INTEGER, nullable) и `completionComment` (TEXT, nullable); версия схемы 2, схема `2.json`; миграция `MIGRATION_1_2` (`ALTER TABLE ... ADD COLUMN`) зарегистрирована в `PomniApplication`; тест миграции — `MigrationTestHelper`. Заполнение: `completeReminder`/`setCompleted(true)` ставят `completedAtUtc = clock.millis()` и очищают комментарий; `setCompleted(false)` очищает фото, время и комментарий. Комментарий — новый метод `updateCompletionComment(id, comment)` (сигнатура `completeReminder` не меняется), нормализация `trim` + пустое → `null`.
+5. **Комментарий и фото.** Комментарий опционален: после успешной съёмки — диалог «Пропустить»/«Сохранить»; в архиве можно добавить/изменить. Фото — только просмотр миниатюрой: `BitmapFactory.decodeFile` с `inSampleSize` на `Dispatchers.IO`, кэш по id, без coil.
+6. **Голос с главного экрана.** Кнопка микрофона — на списке; форма голосового ввода и ручного переключателя языка лишается. Логика — `VoiceInputViewModel` (`isRecognizing`, `resultText`, `hasError`, `errorCode`; `recognize`, `consumeResult`, `consumeError`, `prepareOfflineModels`): успех открывает форму нового напоминания с текстом через `onTranscribedText`; ошибка — Snackbar на главном, форма не открывается; отмена (`CancellationException`) пробрасывается. `RECORD_AUDIO` запрашивается по нажатию; офлайн-модели RU и EN проверяются/запрашиваются при старте.
+7. **RU+EN.** `SpeechToText.recognize(languages: List<SpeechLanguage>)`; на API 34+ при нескольких языках в intent добавляются `EXTRA_ENABLE_LANGUAGE_DETECTION`, `EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES = [ru-RU, en-US]`, `EXTRA_ENABLE_LANGUAGE_SWITCH`, `EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES = [ru-RU, en-US]`, `EXTRA_LANGUAGE_SWITCH_MAX_SWITCHES = 1`; на API 26–33 — деградация: только `EXTRA_LANGUAGE = languages.first().localeTag` (ru-RU). Построение intent — `internal fun buildRecognizerIntent(languages, sdkInt)` для прямой проверки в тестах. В этапе 4 добавляются `EXTRA_PREFER_OFFLINE = true` и таймаут тишины 2500 мс.
+
+## Последствия и риски
+
+- Миграция v1→v2 необратима для отката APK: даунгрейд на старую сборку после миграции сломает БД (риск принимается, приложение личное). Миграция проверяется тестом и ручной установкой поверх v1.
+- Автоопределение/переключение языка зависит от поддержки Google-сервисом распознавания на устройстве (API 34+); при отказе работает ru-RU-деградация. Проверка — на устройстве (Android 16).
+- Дизайн-тестов (Compose UI) в проекте нет: редизайн, ленты, календарь и голос с главного экрана проверяются вручную человеком на устройстве; логика покрыта JVM/Robolectric-тестами чистых функций и ViewModel.
+- `ShadowSpeechRecognizer` не наблюдает `cancel()`/`destroy()`; очередь отложенных задач `SpeechRecognizer` (`mPendingTasks`) тоже не подходит — `destroy()` очищает её сразу после `cancel()`. Тест отмены использует кастомный shadow `RecordingSpeechRecognizerShadow`, считающий вызовы `cancel()`/`destroy()`; при смене сигнатур Robolectric shadow-тест может потребовать обновления.
+- Языковые extras API 34+ задаются по документации Android; при смене поведения Google-распознавателя возможна корректировка без изменения контракта `SpeechToText`.

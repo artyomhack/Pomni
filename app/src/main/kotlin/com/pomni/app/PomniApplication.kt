@@ -1,10 +1,12 @@
 package com.pomni.app
 
 import android.app.Application
+import android.content.Context
 import androidx.room.Room
 import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.MIGRATION_1_2
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
@@ -43,8 +45,7 @@ class AppContainer(application: Application) {
     val clock: Clock = Clock.systemDefaultZone()
     val zone: ZoneId = ZoneId.systemDefault()
 
-    val database: PomniDatabase =
-        Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db").build()
+    val database: PomniDatabase = buildPomniDatabase(application)
 
     val photoStore: PhotoStore = PhotoStore(application, clock)
 
@@ -66,3 +67,9 @@ class AppContainer(application: Application) {
     val reminderRescheduler: ReminderRescheduler =
         ReminderRescheduler(localRepository, scheduler, clock, zone)
 }
+
+/** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
+internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
+    Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
+        .addMigrations(MIGRATION_1_2)
+        .build()

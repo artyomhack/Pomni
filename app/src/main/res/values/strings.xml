@@ -86,8 +86,10 @@
 
     <!-- Календарь-архив -->
     <string name="calendar_title">Календарь</string>
-    <string name="calendar_empty_all">Пока нет выполненных</string>
-    <string name="calendar_empty_day">В этот день ничего не выполнено</string>
+    <string name="calendar_empty_all">Пока нет напоминаний</string>
+    <string name="calendar_empty_day">В этот день ничего нет</string>
+    <string name="calendar_section_planned">Запланировано</string>
+    <string name="calendar_section_completed">Выполнено</string>
     <string name="calendar_prev_month">Предыдущий месяц</string>
     <string name="calendar_next_month">Следующий месяц</string>
     <string name="calendar_prev_symbol">‹</string>

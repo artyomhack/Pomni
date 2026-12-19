@@ -35,14 +35,16 @@ class CalendarViewModel(
     private val month = MutableStateFlow(YearMonth.from(today))
     private val selectedDay = MutableStateFlow<LocalDate?>(today)
     private val completedByDay = repository.observeCompleted().map { groupByDay(it, zone) }
+    private val activeByDay = repository.observeActive().map { groupActiveByDay(it, zone) }
 
     val uiState: StateFlow<CalendarUiState> =
-        combine(month, selectedDay, completedByDay) { month, selectedDay, byDay ->
+        combine(month, selectedDay, completedByDay, activeByDay) { month, selectedDay, completed, active ->
             CalendarUiState(
                 month = month,
                 today = today,
                 selectedDay = selectedDay,
-                completedByDay = byDay,
+                completedByDay = completed,
+                activeByDay = active,
             )
         }.stateIn(
             viewModelScope,
@@ -60,12 +62,12 @@ class CalendarViewModel(
 
     fun showPreviousMonth() {
         month.value = month.value.minusMonths(1)
-        clearSelectedDayOutsideMonth()
+        ensureSelectedDayInMonth()
     }
 
     fun showNextMonth() {
         month.value = month.value.plusMonths(1)
-        clearSelectedDayOutsideMonth()
+        ensureSelectedDayInMonth()
     }
 
     fun updateCompletionComment(id: Long, comment: String?) {
@@ -74,10 +76,14 @@ class CalendarViewModel(
         }
     }
 
-    private fun clearSelectedDayOutsideMonth() {
-        val selected = selectedDay.value ?: return
-        if (YearMonth.from(selected) != month.value) {
-            selectedDay.value = null
+    /** Курсор при смене месяца не теряется: выбранный день → сегодня → первое число месяца. */
+    private fun ensureSelectedDayInMonth() {
+        val currentMonth = month.value
+        val selected = selectedDay.value
+        selectedDay.value = when {
+            selected != null && YearMonth.from(selected) == currentMonth -> selected
+            YearMonth.from(today) == currentMonth -> today
+            else -> currentMonth.atDay(1)
         }
     }
 }

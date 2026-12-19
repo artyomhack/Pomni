@@ -1,0 +1,42 @@
+package com.pomni.app.data
+
+import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.Urgency
+import kotlinx.coroutines.flow.Flow
+import java.time.DayOfWeek
+
+interface ReminderRepository {
+    fun observeActive(): Flow<List<Reminder>>
+
+    fun observeCompleted(): Flow<List<Reminder>>
+
+    fun observeTopics(): Flow<List<Topic>>
+
+    suspend fun getReminder(id: Long): Reminder?
+
+    suspend fun getActiveReminders(): List<Reminder>
+
+    suspend fun createReminder(
+        text: String,
+        dueAtUtc: Long,
+        urgency: Urgency,
+        topicId: Long?,
+        recurrence: Recurrence,
+        repeatDays: Set<DayOfWeek>,
+        requirePhotoConfirmation: Boolean,
+    ): Long
+
+    suspend fun updateReminder(reminder: Reminder)
+
+    suspend fun completeReminder(id: Long, photoPath: String?): Boolean
+
+    suspend fun setCompleted(id: Long, completed: Boolean)
+
+    suspend fun deleteReminder(id: Long)
+
+    suspend fun getOrCreateTopic(name: String): Long
+
+    suspend fun ensureDefaultTopics()
+}

@@ -6,11 +6,18 @@ import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.PomniDatabase
+import com.pomni.app.notifications.AlarmReminderScheduler
+import com.pomni.app.notifications.ReminderAlarmHandler
+import com.pomni.app.notifications.ReminderNotifier
+import com.pomni.app.notifications.ReminderRescheduler
+import com.pomni.app.notifications.ReminderScheduler
+import com.pomni.app.notifications.SchedulingReminderRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.ZoneId
 
 class PomniApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -21,21 +28,37 @@ class PomniApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.notifier.ensureChannel()
         applicationScope.launch {
-            container.repository.ensureDefaultTopics()
+            container.localRepository.ensureDefaultTopics()
             container.photoStore.deleteEmptyPhotos()
+            container.reminderRescheduler.rescheduleAll()
         }
     }
 }
 
 class AppContainer(application: Application) {
     val clock: Clock = Clock.systemDefaultZone()
+    val zone: ZoneId = ZoneId.systemDefault()
 
     val database: PomniDatabase =
         Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db").build()
 
-    val repository: ReminderRepository =
+    val photoStore: PhotoStore = PhotoStore(application)
+
+    val scheduler: ReminderScheduler = AlarmReminderScheduler(application)
+
+    val notifier: ReminderNotifier = ReminderNotifier(application)
+
+    val localRepository: ReminderRepository =
         LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)
 
-    val photoStore: PhotoStore = PhotoStore(application)
+    /** Репозиторий для UI/приёмников: планирует и отменяет будильники при изменениях. */
+    val repository: ReminderRepository = SchedulingReminderRepository(localRepository, scheduler)
+
+    val reminderAlarmHandler: ReminderAlarmHandler =
+        ReminderAlarmHandler(localRepository, scheduler, notifier, clock, zone)
+
+    val reminderRescheduler: ReminderRescheduler =
+        ReminderRescheduler(localRepository, scheduler, clock, zone)
 }

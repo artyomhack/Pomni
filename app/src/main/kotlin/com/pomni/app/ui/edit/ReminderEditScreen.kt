@@ -61,7 +61,7 @@ import java.time.ZoneOffset
 @Composable
 fun ReminderEditScreen(
     viewModel: ReminderEditViewModel,
-    onDone: () -> Unit,
+    onDone: (saved: Boolean) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -84,8 +84,9 @@ fun ReminderEditScreen(
     }
 
     LaunchedEffect(state.isSaved, state.isDeleted) {
-        if (state.isSaved || state.isDeleted) {
-            onDone()
+        when {
+            state.isSaved -> onDone(true)
+            state.isDeleted -> onDone(false)
         }
     }
 

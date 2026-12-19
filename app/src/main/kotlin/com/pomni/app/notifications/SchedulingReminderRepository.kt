@@ -12,15 +12,15 @@ class SchedulingReminderRepository(
     private val delegate: ReminderRepository,
     private val scheduler: ReminderScheduler,
 ) : ReminderRepository {
-    override fun observeActive(): Flow<List<Reminder>> = TODO()
+    override fun observeActive(): Flow<List<Reminder>> = delegate.observeActive()
 
-    override fun observeCompleted(): Flow<List<Reminder>> = TODO()
+    override fun observeCompleted(): Flow<List<Reminder>> = delegate.observeCompleted()
 
-    override fun observeTopics(): Flow<List<Topic>> = TODO()
+    override fun observeTopics(): Flow<List<Topic>> = delegate.observeTopics()
 
-    override suspend fun getReminder(id: Long): Reminder? = TODO()
+    override suspend fun getReminder(id: Long): Reminder? = delegate.getReminder(id)
 
-    override suspend fun getActiveReminders(): List<Reminder> = TODO()
+    override suspend fun getActiveReminders(): List<Reminder> = delegate.getActiveReminders()
 
     override suspend fun createReminder(
         text: String,
@@ -30,17 +30,48 @@ class SchedulingReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
-    ): Long = TODO()
+    ): Long {
+        val id = delegate.createReminder(
+            text = text,
+            dueAtUtc = dueAtUtc,
+            urgency = urgency,
+            topicId = topicId,
+            recurrence = recurrence,
+            repeatDays = repeatDays,
+            requirePhotoConfirmation = requirePhotoConfirmation,
+        )
+        delegate.getReminder(id)?.let(scheduler::schedule)
+        return id
+    }
 
-    override suspend fun updateReminder(reminder: Reminder) = TODO()
+    override suspend fun updateReminder(reminder: Reminder) {
+        delegate.updateReminder(reminder)
+        scheduler.schedule(reminder)
+    }
 
-    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean = TODO()
+    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
+        val completed = delegate.completeReminder(id, photoPath)
+        if (completed) {
+            scheduler.cancel(id)
+        }
+        return completed
+    }
 
-    override suspend fun setCompleted(id: Long, completed: Boolean) = TODO()
+    override suspend fun setCompleted(id: Long, completed: Boolean) {
+        delegate.setCompleted(id, completed)
+        if (completed) {
+            scheduler.cancel(id)
+        } else {
+            delegate.getReminder(id)?.let(scheduler::schedule)
+        }
+    }
 
-    override suspend fun deleteReminder(id: Long) = TODO()
+    override suspend fun deleteReminder(id: Long) {
+        delegate.deleteReminder(id)
+        scheduler.cancel(id)
+    }
 
-    override suspend fun getOrCreateTopic(name: String): Long = TODO()
+    override suspend fun getOrCreateTopic(name: String): Long = delegate.getOrCreateTopic(name)
 
-    override suspend fun ensureDefaultTopics() = TODO()
+    override suspend fun ensureDefaultTopics() = delegate.ensureDefaultTopics()
 }

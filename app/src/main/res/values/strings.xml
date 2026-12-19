@@ -54,4 +54,12 @@
     <string name="ok">ОК</string>
     <string name="edit_title_new">Новое напоминание</string>
     <string name="edit_title_existing">Редактирование</string>
+
+    <!-- Уведомления -->
+    <string name="notification_channel_reminders">Напоминания</string>
+    <string name="notification_action_complete">Выполнено</string>
+    <string name="exact_alarm_warning">Точные напоминания отключены — уведомления могут приходить с опозданием</string>
+    <string name="exact_alarm_grant">Разрешить</string>
+    <string name="notifications_disabled_hint">Уведомления отключены — напоминания не придут</string>
+    <string name="notifications_settings">Настроить</string>
 </resources>

@@ -26,6 +26,7 @@ class ReminderEditViewModel(
     private var loadedReminder: Reminder? = null
     private var loadedDueAtUtc: Long? = null
     private var topicsJob: Job? = null
+    private var saveJob: Job? = null
 
     fun start(reminderId: Long?) {
         topicsJob?.cancel()
@@ -116,6 +117,7 @@ class ReminderEditViewModel(
     }
 
     fun save() {
+        if (saveJob?.isActive == true) return
         val state = _uiState.value
         val trimmedText = state.text.trim()
         val textError = when {
@@ -146,7 +148,7 @@ class ReminderEditViewModel(
             }
             return
         }
-        viewModelScope.launch {
+        saveJob = viewModelScope.launch {
             val current = _uiState.value
             val newTopicName = current.newTopicName.trim()
             val topicId = if (newTopicName.isNotEmpty()) {
@@ -157,8 +159,8 @@ class ReminderEditViewModel(
             val repeatDaysOverride =
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
-            val existing = loadedReminder
-            if (existing == null) {
+            val existingId = loadedReminder?.id
+            if (existingId == null) {
                 repository.createReminder(
                     text = current.text.trim(),
                     dueAtUtc = due,
@@ -169,8 +171,10 @@ class ReminderEditViewModel(
                     requirePhotoConfirmation = current.requirePhotoConfirmation,
                 )
             } else {
-                repository.updateReminder(
-                    existing.copy(
+                // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
+                val fresh = repository.getReminder(existingId)
+                if (fresh != null) {
+                    val updated = fresh.copy(
                         text = current.text.trim(),
                         dueAtUtc = due,
                         urgency = current.urgency,
@@ -178,8 +182,11 @@ class ReminderEditViewModel(
                         recurrence = current.recurrence,
                         repeatDays = repeatDaysOverride,
                         requirePhotoConfirmation = current.requirePhotoConfirmation,
-                    ),
-                )
+                    )
+                    repository.updateReminder(updated)
+                    loadedReminder = updated
+                    loadedDueAtUtc = updated.dueAtUtc
+                }
             }
             _uiState.update {
                 it.copy(

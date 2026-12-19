@@ -70,7 +70,18 @@ class FakeTopicDao : TopicDao {
 
     override suspend fun findByName(name: String): Topic? = state.value.firstOrNull { it.name == name }
 
+    override suspend fun findByNameIgnoreCase(name: String): Topic? =
+        state.value.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
     override suspend fun getById(id: Long): Topic? = state.value.firstOrNull { it.id == id }
 
     override suspend fun insert(topic: Topic): Long = insertSync(topic)
+
+    override suspend fun update(topic: Topic) {
+        state.value = state.value.map { if (it.id == topic.id) topic else it }
+    }
+
+    override suspend fun deleteById(id: Long) {
+        state.value = state.value.filterNot { it.id == id }
+    }
 }

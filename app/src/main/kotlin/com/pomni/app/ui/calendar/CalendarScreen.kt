@@ -3,6 +3,7 @@ package com.pomni.app.ui.calendar
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,7 +157,16 @@ fun CalendarScreen(
                                     .height(48.dp))
                             } else {
                                 val hasCompleted = state.completedByDay.containsKey(date)
+                                val hasActive = state.activeByDay.containsKey(date)
                                 val selected = date == state.selectedDay
+                                val isToday = date == state.today
+                                val dayTag = dayFormatter.format(date)
+                                val markerColor = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                                val pillShape = RoundedCornerShape(percent = 50)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -165,8 +175,19 @@ fun CalendarScreen(
                                 ) {
                                     Column(
                                         modifier = Modifier
-                                            .testTag("calendar_day_${dayFormatter.format(date)}")
-                                            .clip(RoundedCornerShape(percent = 50))
+                                            .testTag("calendar_day_$dayTag")
+                                            .clip(pillShape)
+                                            .then(
+                                                if (isToday && !selected) {
+                                                    Modifier.border(
+                                                        width = 1.5.dp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        shape = pillShape,
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
                                             .background(
                                                 if (selected) {
                                                     MaterialTheme.colorScheme.primary
@@ -187,20 +208,30 @@ fun CalendarScreen(
                                                 MaterialTheme.colorScheme.onSurface
                                             },
                                         )
-                                        if (hasCompleted) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(top = 2.dp)
-                                                    .size(4.dp)
-                                                    .clip(RoundedCornerShape(percent = 50))
-                                                    .background(
-                                                        if (selected) {
-                                                            MaterialTheme.colorScheme.onPrimary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.primary
-                                                        },
-                                                    ),
-                                            )
+                                        if (hasCompleted || hasActive) {
+                                            Row(
+                                                modifier = Modifier.padding(top = 2.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (hasCompleted) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(4.dp)
+                                                            .clip(pillShape)
+                                                            .background(markerColor)
+                                                            .testTag("calendar_completed_marker_$dayTag"),
+                                                    )
+                                                }
+                                                if (hasActive) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(5.dp)
+                                                            .border(1.dp, markerColor, pillShape)
+                                                            .testTag("calendar_active_marker_$dayTag"),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -211,9 +242,10 @@ fun CalendarScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             val selectedDay = state.selectedDay
-            val dayItems = selectedDay?.let { state.completedByDay[it] }.orEmpty()
+            val plannedItems = selectedDay?.let { state.activeByDay[it] }.orEmpty()
+            val completedItems = selectedDay?.let { state.completedByDay[it] }.orEmpty()
             when {
-                state.completedByDay.isEmpty() -> Text(
+                state.activeByDay.isEmpty() && state.completedByDay.isEmpty() -> Text(
                     text = stringResource(R.string.calendar_empty_all),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -222,7 +254,7 @@ fun CalendarScreen(
                         .padding(vertical = 24.dp)
                         .testTag("calendar_empty"),
                 )
-                dayItems.isEmpty() -> Text(
+                plannedItems.isEmpty() && completedItems.isEmpty() -> Text(
                     text = stringResource(R.string.calendar_empty_day),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -237,15 +269,37 @@ fun CalendarScreen(
                         .testTag("calendar_day_list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    dayItems.forEach { reminder ->
-                        CalendarItem(
-                            reminder = reminder,
-                            zone = zone,
-                            timeFormatter = timeFormatter,
-                            topicName = reminder.topicId?.let { topicNames[it] },
-                            photoStore = photoStore,
-                            onEditComment = { editingCommentReminderId = reminder.id },
+                    if (plannedItems.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.calendar_section_planned),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
+                        plannedItems.forEach { reminder ->
+                            PlannedCalendarItem(
+                                reminder = reminder,
+                                zone = zone,
+                                timeFormatter = timeFormatter,
+                                topicName = reminder.topicId?.let { topicNames[it] },
+                            )
+                        }
+                    }
+                    if (completedItems.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.calendar_section_completed),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        completedItems.forEach { reminder ->
+                            CalendarItem(
+                                reminder = reminder,
+                                zone = zone,
+                                timeFormatter = timeFormatter,
+                                topicName = reminder.topicId?.let { topicNames[it] },
+                                photoStore = photoStore,
+                                onEditComment = { editingCommentReminderId = reminder.id },
+                            )
+                        }
                     }
                 }
             }
@@ -271,6 +325,60 @@ fun CalendarScreen(
                     editingCommentReminderId = NO_REMINDER_ID
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun PlannedCalendarItem(
+    reminder: Reminder,
+    zone: ZoneId,
+    timeFormatter: DateTimeFormatter,
+    topicName: String?,
+) {
+    val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
+    val timeText = Instant.ofEpochMilli(reminder.dueAtUtc).atZone(zone).format(timeFormatter)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("calendar_planned_item_${reminder.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = reminder.text,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(text = urgencyLabel, emphasized = reminder.urgency == Urgency.URGENT)
+                if (topicName != null) {
+                    StatusPill(text = topicName, emphasized = false)
+                }
+            }
         }
     }
 }

@@ -40,9 +40,12 @@
     <!-- Форма напоминания -->
     <string name="require_photo_label">Нужно фото-подтверждение</string>
     <string name="text_field_label">Текст напоминания</string>
+    <string name="required_mark">*</string>
     <string name="text_error_empty">Введите текст напоминания</string>
     <string name="text_error_too_long">Текст должен быть не длиннее 500 символов</string>
     <string name="due_field_label">Дата и время</string>
+    <string name="date_strip_more">Дальше</string>
+    <string name="topic_clear_symbol">×</string>
     <string name="due_field_placeholder">выберите дату и время</string>
     <string name="due_error_required">Выберите дату и время</string>
     <string name="due_error_in_past">Дата и время уже прошли</string>

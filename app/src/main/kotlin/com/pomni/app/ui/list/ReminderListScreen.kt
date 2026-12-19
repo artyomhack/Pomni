@@ -1,5 +1,8 @@
 package com.pomni.app.ui.list
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -16,14 +19,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,9 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
@@ -50,6 +59,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.speech.SpeechRecognitionException
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
@@ -65,6 +75,7 @@ private const val NO_REMINDER_ID = 0L
 @Composable
 fun ReminderListScreen(
     viewModel: ReminderListViewModel,
+    voiceViewModel: VoiceInputViewModel,
     photoStore: PhotoStore,
     topics: List<Topic>,
     canScheduleExact: Boolean,
@@ -73,10 +84,62 @@ fun ReminderListScreen(
     onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
+    onVoiceResult: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val topicNames = remember(topics) { topics.associate { it.id to it.name } }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val speechErrorMessages = mapOf(
+        SpeechRecognizer.ERROR_NO_MATCH to stringResource(R.string.speech_error_no_match),
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT to stringResource(R.string.speech_error_timeout),
+        SpeechRecognizer.ERROR_NETWORK to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to stringResource(R.string.speech_error_permission),
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
+    )
+    val genericSpeechError = stringResource(R.string.speech_error_generic)
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) voiceViewModel.recognize()
+    }
+
+    val onMicClick: () -> Unit = {
+        if (!voiceState.isRecognizing) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                voiceViewModel.recognize()
+            } else {
+                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    LaunchedEffect(voiceState.resultText) {
+        val text = voiceState.resultText
+        if (text != null) {
+            voiceViewModel.consumeResult()
+            onVoiceResult(text)
+        }
+    }
+
+    LaunchedEffect(voiceState.hasError) {
+        if (voiceState.hasError) {
+            val message = speechErrorMessages[voiceState.errorCode] ?: genericSpeechError
+            // Сначала показываем сообщение (оно приостанавливает эффект), потом сбрасываем ошибку:
+            // иначе смена ключа LaunchedEffect отменила бы показ Snackbar.
+            snackbarHostState.showSnackbar(message)
+            voiceViewModel.consumeError()
+        }
+    }
 
     var pendingPhotoReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingPhotoPath by rememberSaveable { mutableStateOf("") }
@@ -134,17 +197,44 @@ fun ReminderListScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddClick,
-                modifier = Modifier.testTag("fab_add"),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.add_symbol),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+                FloatingActionButton(
+                    onClick = onMicClick,
+                    modifier = Modifier.testTag("mic_button"),
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    if (voiceState.isRecognizing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .testTag("mic_progress"),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_mic),
+                            contentDescription = stringResource(R.string.mic_content_description),
+                        )
+                    }
+                }
+                FloatingActionButton(
+                    onClick = onAddClick,
+                    modifier = Modifier.testTag("fab_add"),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = stringResource(R.string.add_symbol),
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
             }
         },
     ) { padding ->

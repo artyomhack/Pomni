@@ -46,6 +46,7 @@ import com.pomni.app.ui.edit.ReminderEditScreen
 import com.pomni.app.ui.edit.ReminderEditViewModel
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
+import com.pomni.app.ui.list.VoiceInputViewModel
 import kotlinx.coroutines.launch
 
 private const val NO_REMINDER_ID = 0L
@@ -59,6 +60,16 @@ fun PomniApp(container: AppContainer) {
     var editOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
+    var pendingVoiceText by rememberSaveable { mutableStateOf("") }
+
+    val voiceViewModel: VoiceInputViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { VoiceInputViewModel(container.speechToText) }
+        },
+    )
+    LaunchedEffect(Unit) {
+        voiceViewModel.prepareOfflineModels()
+    }
 
     var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExact()) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
@@ -126,6 +137,7 @@ fun PomniApp(container: AppContainer) {
         val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
         ReminderListScreen(
             viewModel = listViewModel,
+            voiceViewModel = voiceViewModel,
             photoStore = container.photoStore,
             topics = topics,
             canScheduleExact = canScheduleExact,
@@ -133,12 +145,20 @@ fun PomniApp(container: AppContainer) {
             onRequestExactAlarmPermission = openExactAlarmSettings,
             onOpenNotificationSettings = openNotificationSettings,
             onAddClick = {
+                pendingVoiceText = ""
                 editReminderId = NO_REMINDER_ID
                 editSession += 1
                 editOpen = true
             },
             onReminderClick = { id ->
+                pendingVoiceText = ""
                 editReminderId = id
+                editSession += 1
+                editOpen = true
+            },
+            onVoiceResult = { text ->
+                pendingVoiceText = text
+                editReminderId = NO_REMINDER_ID
                 editSession += 1
                 editOpen = true
             },
@@ -151,8 +171,10 @@ fun PomniApp(container: AppContainer) {
             ReminderEditRoute(
                 container = container,
                 reminderId = reminderId,
+                initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
                 onDone = { saved ->
                     editOpen = false
+                    pendingVoiceText = ""
                     if (saved) requestNotificationPermissionIfNeeded()
                 },
             )
@@ -167,6 +189,7 @@ private fun areNotificationsEnabled(context: Context): Boolean =
 private fun ReminderEditRoute(
     container: AppContainer,
     reminderId: Long?,
+    initialText: String?,
     onDone: (Boolean) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
@@ -184,14 +207,16 @@ private fun ReminderEditRoute(
             },
         )
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(reminderId) {
+        LaunchedEffect(reminderId, initialText) {
             editViewModel.start(reminderId)
+            if (!initialText.isNullOrBlank()) {
+                editViewModel.onTranscribedText(initialText)
+            }
             started = true
         }
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
-                speechToText = container.speechToText,
                 onDone = onDone,
             )
         } else {

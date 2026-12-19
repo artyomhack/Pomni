@@ -86,13 +86,68 @@ class DescriptionEditorLogicTest {
     }
 
     @Test
-    fun `backspace at start returns null when previous block is voice note`() {
+    fun `backspace on empty line after voice note deletes previous text char skipping voice`() {
         val blocks = listOf(
             editable(1, DescriptionBlock.Paragraph("Выше")),
             editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
             editable(3, DescriptionBlock.Paragraph("")),
         )
-        assertNull(deleteBackwardInBlocks(blocks, 3, 0, 0))
+        val result = deleteBackwardInBlocks(blocks, 3, 0, 0)!!
+        assertEquals(listOf(1L, 2L, 3L), result.blocks.map { it.id })
+        assertEquals("Выш", (result.blocks.first().block as DescriptionBlock.Paragraph).text)
+        assertEquals("", (result.blocks.last().block as DescriptionBlock.Paragraph).text)
+        assertEquals(3L, result.blockId)
+        assertEquals(0, result.selection)
+    }
+
+    @Test
+    fun `backspace on empty line skips several voice notes to previous text line`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.ChecklistItem("Пункт", checked = true)),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.VoiceNote("voice_notes/b.m4a", 2000L)),
+            editable(4, DescriptionBlock.Paragraph("")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 4, 0, 0)!!
+        assertEquals(listOf(1L, 2L, 3L, 4L), result.blocks.map { it.id })
+        assertEquals("Пунк", (result.blocks.first().block as DescriptionBlock.ChecklistItem).text)
+        assertEquals(4L, result.blockId)
+    }
+
+    @Test
+    fun `backspace on empty line removes previous single char line before voice keeping voice`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("А")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.Paragraph("")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 3, 0, 0)!!
+        assertEquals(listOf(2L, 3L), result.blocks.map { it.id })
+        assertEquals(3L, result.blockId)
+    }
+
+    @Test
+    fun `backspace at start of non empty line after voice deletes previous text char without merging`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Выше")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.Paragraph("Ниже")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 3, 0, 0)!!
+        assertEquals(listOf(1L, 2L, 3L), result.blocks.map { it.id })
+        assertEquals("Выш", (result.blocks.first().block as DescriptionBlock.Paragraph).text)
+        assertEquals("Ниже", (result.blocks.last().block as DescriptionBlock.Paragraph).text)
+        assertEquals(3L, result.blockId)
+        assertEquals(0, result.selection)
+    }
+
+    @Test
+    fun `backspace returns null when only voice notes are above`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(2, DescriptionBlock.Paragraph("")),
+        )
+        assertNull(deleteBackwardInBlocks(blocks, 2, 0, 0))
     }
 
     @Test

@@ -59,6 +59,59 @@ class DescriptionEditorDialogTest {
     }
 
     @Test
+    fun `opens with cursor focused on first text line`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("Привет"), DescriptionBlock.Paragraph("")))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+    }
+
+    @Test
+    fun `opens focused on first text line when description starts with voice note`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph("Текст"),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+
+    @Test
+    fun `voice only description gets focused empty line`() {
+        setEditor(listOf(DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_block_1").assertExists()
+        composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+
+    @Test
+    fun `backspace on empty line after voice note deletes previous line text and returns focus`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.Paragraph("Привет"),
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+        )
+        focusField("description_block_2")
+        composeRule.onNodeWithTag("description_block_2").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве")
+        composeRule.onNodeWithTag("description_block_2").assertIsFocused()
+
+        advanceDeletionDelay()
+
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_block_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("description_voice_block_2").assertExists()
+        composeRule.onNodeWithTag("description_block_0").performTextInput("!")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве!")
+    }
+
+    @Test
     fun `renders initial paragraph`() {
         setEditor(listOf(DescriptionBlock.Paragraph("Привет")))
         composeRule.onNodeWithTag("description_block_0").assertIsDisplayed()

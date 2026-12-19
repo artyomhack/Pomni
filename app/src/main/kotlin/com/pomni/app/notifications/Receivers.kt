@@ -1,0 +1,74 @@
+package com.pomni.app.notifications
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.pomni.app.MainActivity
+import com.pomni.app.PomniApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class ReminderAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_ALARM) return
+        val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+        if (reminderId <= 0L) return
+        val container = (context.applicationContext as? PomniApplication)?.container ?: return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                container.reminderAlarmHandler.onAlarm(reminderId)
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+}
+
+class ReminderActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_COMPLETE) return
+        val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+        if (reminderId <= 0L) return
+        val appContext = context.applicationContext
+        val container = (appContext as? PomniApplication)?.container ?: return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val reminder = container.repository.getReminder(reminderId)
+                when {
+                    reminder == null -> container.notifier.cancel(reminderId)
+                    reminder.requirePhotoConfirmation -> {
+                        val launchIntent = Intent(appContext, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        appContext.startActivity(launchIntent)
+                    }
+                    else -> {
+                        container.repository.setCompleted(reminderId, true)
+                        container.notifier.cancel(reminderId)
+                    }
+                }
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+}
+
+class BootCompletedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val container = (context.applicationContext as? PomniApplication)?.container ?: return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                container.reminderRescheduler.rescheduleAll()
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+}

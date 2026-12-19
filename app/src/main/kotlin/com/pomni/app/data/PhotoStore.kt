@@ -20,15 +20,20 @@ class PhotoStore(private val context: Context) {
 
     fun fromRelativePath(path: String): File = File(context.filesDir, path)
 
-    /** Удаляет пустые файлы, оставшиеся после отменённой съёмки. */
+    /**
+     * Удаляет пустые файлы, оставшиеся после отменённой съёмки.
+     * Свежие пустые файлы не трогает — это может быть файл ожидающей съёмки.
+     */
     fun deleteEmptyPhotos() {
+        val cutoff = System.currentTimeMillis() - EMPTY_PHOTO_MIN_AGE_MS
         File(context.filesDir, PHOTOS_DIR)
             .listFiles()
-            ?.filter { it.isFile && it.length() == 0L }
+            ?.filter { it.isFile && it.length() == 0L && it.lastModified() < cutoff }
             ?.forEach { it.delete() }
     }
 
     companion object {
         const val PHOTOS_DIR = "photos"
+        private const val EMPTY_PHOTO_MIN_AGE_MS = 3_600_000L
     }
 }

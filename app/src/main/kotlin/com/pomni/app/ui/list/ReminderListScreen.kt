@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +55,10 @@ fun ReminderListScreen(
     viewModel: ReminderListViewModel,
     photoStore: PhotoStore,
     topics: List<Topic>,
+    canScheduleExact: Boolean,
+    notificationsEnabled: Boolean,
+    onRequestExactAlarmPermission: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
 ) {
@@ -73,7 +78,14 @@ fun ReminderListScreen(
         pendingPhotoReminderId = NO_REMINDER_ID
         pendingPhotoPath = ""
         if (success && id != NO_REMINDER_ID && path.isNotEmpty()) {
-            viewModel.completeWithPhoto(id, path)
+            val completed = viewModel.completeWithPhoto(id, path)
+            if (!completed) {
+                // Напоминание удалено, пока была открыта камера: не оставляем файл-сироту.
+                runCatching { photoStore.fromRelativePath(path).delete() }
+                if (photoBusyReminderId == id) {
+                    photoBusyReminderId = NO_REMINDER_ID
+                }
+            }
         } else {
             if (path.isNotEmpty()) {
                 runCatching { photoStore.fromRelativePath(path).delete() }
@@ -145,6 +157,53 @@ fun ReminderListScreen(
                     onCheckedChange = viewModel::setShowCompleted,
                     modifier = Modifier.testTag("show_completed_switch"),
                 )
+            }
+
+            if (!canScheduleExact) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.exact_alarm_warning),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("exact_alarm_warning"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(
+                        onClick = onRequestExactAlarmPermission,
+                        modifier = Modifier.testTag("exact_alarm_grant_button"),
+                    ) {
+                        Text(stringResource(R.string.exact_alarm_grant))
+                    }
+                }
+            }
+            if (!notificationsEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.notifications_disabled_hint),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("notifications_disabled_hint"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(
+                        onClick = onOpenNotificationSettings,
+                        modifier = Modifier.testTag("notifications_settings_button"),
+                    ) {
+                        Text(stringResource(R.string.notifications_settings))
+                    }
+                }
             }
 
             val showEmpty = state.active.isEmpty() &&

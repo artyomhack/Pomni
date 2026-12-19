@@ -1,0 +1,77 @@
+package com.pomni.app.notifications
+
+import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.Urgency
+import kotlinx.coroutines.flow.Flow
+import java.time.DayOfWeek
+
+class SchedulingReminderRepository(
+    private val delegate: ReminderRepository,
+    private val scheduler: ReminderScheduler,
+) : ReminderRepository {
+    override fun observeActive(): Flow<List<Reminder>> = delegate.observeActive()
+
+    override fun observeCompleted(): Flow<List<Reminder>> = delegate.observeCompleted()
+
+    override fun observeTopics(): Flow<List<Topic>> = delegate.observeTopics()
+
+    override suspend fun getReminder(id: Long): Reminder? = delegate.getReminder(id)
+
+    override suspend fun getActiveReminders(): List<Reminder> = delegate.getActiveReminders()
+
+    override suspend fun createReminder(
+        text: String,
+        dueAtUtc: Long,
+        urgency: Urgency,
+        topicId: Long?,
+        recurrence: Recurrence,
+        repeatDays: Set<DayOfWeek>,
+        requirePhotoConfirmation: Boolean,
+    ): Long {
+        val id = delegate.createReminder(
+            text = text,
+            dueAtUtc = dueAtUtc,
+            urgency = urgency,
+            topicId = topicId,
+            recurrence = recurrence,
+            repeatDays = repeatDays,
+            requirePhotoConfirmation = requirePhotoConfirmation,
+        )
+        delegate.getReminder(id)?.let(scheduler::schedule)
+        return id
+    }
+
+    override suspend fun updateReminder(reminder: Reminder) {
+        delegate.updateReminder(reminder)
+        scheduler.schedule(reminder)
+    }
+
+    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
+        val completed = delegate.completeReminder(id, photoPath)
+        if (completed) {
+            scheduler.cancel(id)
+        }
+        return completed
+    }
+
+    override suspend fun setCompleted(id: Long, completed: Boolean) {
+        delegate.setCompleted(id, completed)
+        if (completed) {
+            scheduler.cancel(id)
+        } else {
+            delegate.getReminder(id)?.let(scheduler::schedule)
+        }
+    }
+
+    override suspend fun deleteReminder(id: Long) {
+        delegate.deleteReminder(id)
+        scheduler.cancel(id)
+    }
+
+    override suspend fun getOrCreateTopic(name: String): Long = delegate.getOrCreateTopic(name)
+
+    override suspend fun ensureDefaultTopics() = delegate.ensureDefaultTopics()
+}

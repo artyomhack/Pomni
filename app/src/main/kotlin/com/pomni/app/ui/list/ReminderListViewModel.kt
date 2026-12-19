@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class ReminderListViewModel(private val repository: ReminderRepository) : ViewModel() {
 
@@ -34,9 +35,6 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         }
     }
 
-    fun completeWithPhoto(id: Long, photoPath: String) {
-        viewModelScope.launch {
-            repository.completeReminder(id, photoPath)
-        }
-    }
+    fun completeWithPhoto(id: Long, photoPath: String): Boolean =
+        runBlocking { repository.completeReminder(id, photoPath) }
 }

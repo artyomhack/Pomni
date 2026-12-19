@@ -486,6 +486,7 @@ fun DescriptionEditorDialog(
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             if (block is DescriptionBlock.ChecklistItem) {
+                                                key("checkbox-${item.id}") {
                                                 Checkbox(
                                                     checked = block.checked,
                                                     onCheckedChange = { checked ->
@@ -501,7 +502,9 @@ fun DescriptionEditorDialog(
                                                     },
                                                     modifier = Modifier.testTag("description_checkbox_$index"),
                                                 )
+                                                }
                                             }
+                                            key("field-${item.id}") {
                                             BasicTextField(
                                                 value = TextFieldValue(
                                                     text = block.text,
@@ -562,17 +565,39 @@ fun DescriptionEditorDialog(
                                                             }
                                                         } else if (event.key == Key.Backspace && block.text.isEmpty()) {
                                                             val currentIndex = blocks.indexOfFirst { it.id == item.id }
-                                                            val previousText = blocks.subList(0, currentIndex.coerceAtLeast(0))
-                                                                .lastOrNull {
-                                                                    it.block is DescriptionBlock.Paragraph ||
-                                                                        it.block is DescriptionBlock.ChecklistItem
-                                                                }
-                                                            if (previousText != null) {
-                                                                blocks = blocks.filterNot { it.id == item.id }
-                                                                focusTextBlock(previousText.id)
+                                                            val immediatePrevious = blocks.getOrNull(currentIndex - 1)
+                                                            val immediateIsText = immediatePrevious != null &&
+                                                                (immediatePrevious.block is DescriptionBlock.Paragraph ||
+                                                                    immediatePrevious.block is DescriptionBlock.ChecklistItem)
+                                                            if (immediateIsText) {
+                                                                // Сливаем с предыдущей строкой в этом же поле, не меняя фокус:
+                                                                // удерживаемый Backspace продолжает стирать текст выше.
+                                                                val previousBlock = immediatePrevious.block
+                                                                blocks = blocks
+                                                                    .filterNot { it.id == immediatePrevious.id }
+                                                                    .map { editable ->
+                                                                        if (editable.id == item.id) {
+                                                                            editable.copy(block = previousBlock)
+                                                                        } else {
+                                                                            editable
+                                                                        }
+                                                                    }
+                                                                textSelections[item.id] = TextRange(previousBlock.text.length)
+                                                                activeId = item.id
                                                                 true
                                                             } else {
-                                                                false
+                                                                val previousText = blocks.subList(0, currentIndex.coerceAtLeast(0))
+                                                                    .lastOrNull {
+                                                                        it.block is DescriptionBlock.Paragraph ||
+                                                                            it.block is DescriptionBlock.ChecklistItem
+                                                                    }
+                                                                if (previousText != null) {
+                                                                    blocks = blocks.filterNot { it.id == item.id }
+                                                                    focusTextBlock(previousText.id)
+                                                                    true
+                                                                } else {
+                                                                    false
+                                                                }
                                                             }
                                                         } else {
                                                             false
@@ -581,6 +606,7 @@ fun DescriptionEditorDialog(
                                                     .padding(vertical = 8.dp)
                                                     .testTag("description_block_$index"),
                                             )
+                                            }
                                         }
                                     }
                                 }

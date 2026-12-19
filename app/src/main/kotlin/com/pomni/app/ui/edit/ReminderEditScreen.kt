@@ -204,41 +204,49 @@ fun ReminderEditScreen(
                 )
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
-                FormFieldButton(
-                    text = selectedDate.format(dateFormatter),
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.testTag("date_field"),
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("time_wheels"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        .testTag("due_row"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WheelColumn(
-                        values = hours24(),
-                        selected = selectedTime.hour,
-                        onSelect = { hour ->
-                            selectedMinuteOfDay = combineHourMinute(hour, selectedTime.minute)
-                            hasUserSelection = true
-                            viewModel.onDueAtChange(
-                                dueAtMillis(selectedDate, LocalTime.of(hour, selectedTime.minute), zone),
-                            )
-                        },
-                        tagPrefix = "time_hour_",
+                    FormFieldButton(
+                        text = selectedDate.format(dateFormatter),
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("date_field"),
                     )
-                    WheelColumn(
-                        values = minutes60(),
-                        selected = selectedTime.minute,
-                        onSelect = { minute ->
-                            selectedMinuteOfDay = combineHourMinute(selectedTime.hour, minute)
-                            hasUserSelection = true
-                            viewModel.onDueAtChange(
-                                dueAtMillis(selectedDate, LocalTime.of(selectedTime.hour, minute), zone),
-                            )
-                        },
-                        tagPrefix = "time_minute_",
-                    )
+                    Row(
+                        modifier = Modifier.testTag("time_wheels"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WheelColumn(
+                            values = hours24(),
+                            selected = selectedTime.hour,
+                            onSelect = { hour ->
+                                selectedMinuteOfDay = combineHourMinute(hour, selectedTime.minute)
+                                hasUserSelection = true
+                                viewModel.onDueAtChange(
+                                    dueAtMillis(selectedDate, LocalTime.of(hour, selectedTime.minute), zone),
+                                )
+                            },
+                            tagPrefix = "time_hour_",
+                        )
+                        WheelColumn(
+                            values = minutes60(),
+                            selected = selectedTime.minute,
+                            onSelect = { minute ->
+                                selectedMinuteOfDay = combineHourMinute(selectedTime.hour, minute)
+                                hasUserSelection = true
+                                viewModel.onDueAtChange(
+                                    dueAtMillis(selectedDate, LocalTime.of(selectedTime.hour, minute), zone),
+                                )
+                            },
+                            tagPrefix = "time_minute_",
+                        )
+                    }
                 }
                 state.dueAtError?.let { error ->
                     Text(

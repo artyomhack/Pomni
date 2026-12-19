@@ -193,15 +193,15 @@ fun WheelColumn(
 
     Box(
         modifier = Modifier
-            .height(160.dp)
-            .width(64.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(96.dp)
+            .width(48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         LazyColumn(
             state = listState,
             flingBehavior = flingBehavior,
-            contentPadding = PaddingValues(vertical = 60.dp),
+            contentPadding = PaddingValues(vertical = 32.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             itemsIndexed(values) { _, value ->
@@ -209,12 +209,12 @@ fun WheelColumn(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp),
+                        .height(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = String.format(Locale.ROOT, "%02d", value),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -224,7 +224,7 @@ fun WheelColumn(
                             .testTag(String.format(Locale.ROOT, "%s%02d", tagPrefix, value))
                             .clip(RoundedCornerShape(percent = 50))
                             .clickable { onSelect(value) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
             }

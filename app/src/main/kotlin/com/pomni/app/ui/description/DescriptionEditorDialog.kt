@@ -19,8 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,12 +47,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -95,6 +101,26 @@ fun DescriptionEditorDialog(
     fun currentVoicePaths(): Set<String> =
         blocks.mapNotNull { (it.block as? DescriptionBlock.VoiceNote)?.relativePath }.toSet()
 
+    fun insertAfterActive(newBlock: DescriptionBlock): Long {
+        val activeIndex = blocks.indexOfFirst { it.id == activeId }
+        val insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
+        val editable = EditableBlock(nextId++, newBlock)
+        blocks = blocks.toMutableList().also { it.add(insertAt, editable) }
+        activeId = editable.id
+        pendingFocusId = editable.id
+        return editable.id
+    }
+
+    fun onEnterFrom(item: EditableBlock) {
+        val next = when (item.block) {
+            is DescriptionBlock.ChecklistItem -> DescriptionBlock.ChecklistItem("", checked = false)
+            is DescriptionBlock.VoiceNote -> DescriptionBlock.Paragraph("")
+            is DescriptionBlock.Paragraph -> DescriptionBlock.Paragraph("")
+        }
+        activeId = item.id
+        insertAfterActive(next)
+    }
+
     fun handleDismiss() {
         recorder.cancel()
         (currentVoicePaths() - initialVoicePaths).forEach(voiceStore::delete)
@@ -122,11 +148,7 @@ fun DescriptionEditorDialog(
         recordingFile = null
         if (duration != null && file != null) {
             val newPath = voiceStore.toRelativePath(file)
-            val newBlock = EditableBlock(nextId++, DescriptionBlock.VoiceNote(newPath, duration))
-            val activeIndex = blocks.indexOfFirst { it.id == activeId }
-            val insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
-            blocks = blocks.toMutableList().also { it.add(insertAt, newBlock) }
-            activeId = newBlock.id
+            insertAfterActive(DescriptionBlock.VoiceNote(newPath, duration))
         } else {
             recordError = true
         }
@@ -243,12 +265,7 @@ fun DescriptionEditorDialog(
                     )
                     TextButton(
                         onClick = {
-                            val activeIndex = blocks.indexOfFirst { it.id == activeId }
-                            val insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
-                            val newBlock = EditableBlock(nextId++, DescriptionBlock.Paragraph(""))
-                            blocks = blocks.toMutableList().also { it.add(insertAt, newBlock) }
-                            activeId = newBlock.id
-                            pendingFocusId = newBlock.id
+                            insertAfterActive(DescriptionBlock.Paragraph(""))
                         },
                         modifier = Modifier.testTag("description_add_paragraph"),
                     ) {
@@ -256,117 +273,166 @@ fun DescriptionEditorDialog(
                     }
                     TextButton(
                         onClick = {
-                            val activeIndex = blocks.indexOfFirst { it.id == activeId }
-                            val insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
-                            val newBlock = EditableBlock(nextId++, DescriptionBlock.ChecklistItem("", checked = false))
-                            blocks = blocks.toMutableList().also { it.add(insertAt, newBlock) }
-                            activeId = newBlock.id
-                            pendingFocusId = newBlock.id
+                            val current = blocks.firstOrNull { it.id == activeId }
+                            when (val block = current?.block) {
+                                is DescriptionBlock.Paragraph -> {
+                                    blocks = blocks.map {
+                                        if (it.id == activeId) {
+                                            it.copy(
+                                                block = DescriptionBlock.ChecklistItem(
+                                                    text = block.text,
+                                                    checked = false,
+                                                    bold = block.bold,
+                                                    strike = block.strike,
+                                                ),
+                                            )
+                                        } else {
+                                            it
+                                        }
+                                    }
+                                }
+                                is DescriptionBlock.ChecklistItem -> {
+                                    blocks = blocks.map {
+                                        if (it.id == activeId) {
+                                            it.copy(
+                                                block = DescriptionBlock.Paragraph(
+                                                    text = block.text,
+                                                    bold = block.bold,
+                                                    strike = block.strike,
+                                                ),
+                                            )
+                                        } else {
+                                            it
+                                        }
+                                    }
+                                }
+                                is DescriptionBlock.VoiceNote, null -> {
+                                    insertAfterActive(DescriptionBlock.ChecklistItem("", checked = false))
+                                }
+                            }
                         },
                         modifier = Modifier.testTag("description_add_checklist"),
                     ) {
                         Text(stringResource(R.string.description_add_checklist))
                     }
                 }
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.shapes.medium,
+                        ),
                 ) {
-                    blocks.forEachIndexed { index, item ->
-                        key(item.id) {
-                            val block = item.block
-                            when (block) {
-                                is DescriptionBlock.VoiceNote -> {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                MaterialTheme.colorScheme.surface,
-                                                MaterialTheme.shapes.medium,
-                                            )
-                                            .clickable { activeId = item.id }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            .testTag("description_voice_block_${item.id}"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        VoiceNotePlayer(
-                                            relativePath = block.relativePath,
-                                            durationMs = block.durationMs,
-                                            voiceNoteStore = voiceStore,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                blocks = blocks.filterNot { it.id == item.id }
-                                                if (activeId == item.id) {
-                                                    activeId = blocks.firstOrNull()?.id ?: 0L
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("description_voice_delete_${item.id}"),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("description_editor_field"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        blocks.forEachIndexed { index, item ->
+                            key(item.id) {
+                                val block = item.block
+                                when (block) {
+                                    is DescriptionBlock.VoiceNote -> {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { activeId = item.id }
+                                                .padding(vertical = 2.dp)
+                                                .testTag("description_voice_block_${item.id}"),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(stringResource(R.string.description_voice_delete))
+                                            VoiceNotePlayer(
+                                                relativePath = block.relativePath,
+                                                durationMs = block.durationMs,
+                                                voiceNoteStore = voiceStore,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    blocks = blocks.filterNot { it.id == item.id }
+                                                    if (activeId == item.id) {
+                                                        activeId = blocks.firstOrNull()?.id ?: 0L
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("description_voice_delete_${item.id}"),
+                                            ) {
+                                                Text(stringResource(R.string.description_voice_delete))
+                                            }
                                         }
                                     }
-                                }
-                                is DescriptionBlock.Paragraph, is DescriptionBlock.ChecklistItem -> {
-                                    val textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = if (block.bold) FontWeight.Bold else FontWeight.Normal,
-                                        textDecoration = if (block.strike) TextDecoration.LineThrough else null,
-                                    )
-                                    val focusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        if (block is DescriptionBlock.ChecklistItem) {
-                                            Checkbox(
-                                                checked = block.checked,
-                                                onCheckedChange = { checked ->
+                                    is DescriptionBlock.Paragraph, is DescriptionBlock.ChecklistItem -> {
+                                        val textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (block.bold) FontWeight.Bold else FontWeight.Normal,
+                                            textDecoration = if (block.strike) TextDecoration.LineThrough else null,
+                                        )
+                                        val focusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            if (block is DescriptionBlock.ChecklistItem) {
+                                                Checkbox(
+                                                    checked = block.checked,
+                                                    onCheckedChange = { checked ->
+                                                        blocks = blocks.map {
+                                                            if (it.id == item.id && it.block is DescriptionBlock.ChecklistItem) {
+                                                                it.copy(
+                                                                    block = (it.block as DescriptionBlock.ChecklistItem).copy(checked = checked),
+                                                                )
+                                                            } else {
+                                                                it
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.testTag("description_checkbox_$index"),
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = block.text,
+                                                onValueChange = { newText ->
                                                     blocks = blocks.map {
-                                                        if (it.id == item.id && it.block is DescriptionBlock.ChecklistItem) {
-                                                            it.copy(block = (it.block as DescriptionBlock.ChecklistItem).copy(checked = checked))
+                                                        if (it.id == item.id) {
+                                                            val updated = when (val b = it.block) {
+                                                                is DescriptionBlock.Paragraph -> b.copy(text = newText.replace('\n', ' '))
+                                                                is DescriptionBlock.ChecklistItem -> b.copy(text = newText.replace('\n', ' '))
+                                                                is DescriptionBlock.VoiceNote -> b
+                                                            }
+                                                            it.copy(block = updated)
                                                         } else {
                                                             it
                                                         }
                                                     }
                                                 },
-                                                modifier = Modifier.testTag("description_checkbox_$index"),
+                                                singleLine = true,
+                                                textStyle = textStyle,
+                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                keyboardActions = KeyboardActions(onNext = { onEnterFrom(item) }),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .focusRequester(focusRequester)
+                                                    .onFocusChanged { if (it.isFocused) activeId = item.id }
+                                                    .onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown &&
+                                                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                                                        ) {
+                                                            onEnterFrom(item)
+                                                            true
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                    .padding(vertical = 8.dp)
+                                                    .testTag("description_block_$index"),
                                             )
                                         }
-                                        BasicTextField(
-                                            value = block.text,
-                                            onValueChange = { newText ->
-                                                blocks = blocks.map {
-                                                    if (it.id == item.id) {
-                                                        val updated = when (val b = it.block) {
-                                                            is DescriptionBlock.Paragraph -> b.copy(text = newText)
-                                                            is DescriptionBlock.ChecklistItem -> b.copy(text = newText)
-                                                            is DescriptionBlock.VoiceNote -> b
-                                                        }
-                                                        it.copy(block = updated)
-                                                    } else {
-                                                        it
-                                                    }
-                                                }
-                                            },
-                                            textStyle = textStyle,
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .focusRequester(focusRequester)
-                                                .onFocusChanged { if (it.isFocused) activeId = item.id }
-                                                .background(
-                                                    MaterialTheme.colorScheme.surfaceVariant,
-                                                    MaterialTheme.shapes.medium,
-                                                )
-                                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                                .testTag("description_block_$index"),
-                                        )
                                     }
                                 }
                             }

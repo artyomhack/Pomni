@@ -313,7 +313,9 @@ fun ReminderListScreen(
                     .padding(horizontal = 12.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val activeCount = state.filter.selectedTopicIds.size + state.filter.selectedUrgencies.size
+                val activeCount = state.filter.selectedTopicIds.size +
+                    state.filter.selectedUrgencies.size +
+                    if (state.filter.selectedDay != null) 1 else 0
                 TextButton(
                     onClick = { filterSheetOpen = true },
                     modifier = Modifier.testTag("filter_button"),
@@ -331,22 +333,6 @@ fun ReminderListScreen(
                             stringResource(R.string.filters_title)
                         },
                     )
-                }
-                if (state.filter.selectedDay != null) {
-                    TextButton(
-                        onClick = viewModel::clearDayFilter,
-                        modifier = Modifier.testTag("day_filter_clear"),
-                    ) {
-                        Text(stringResource(R.string.filters_all_days))
-                    }
-                }
-                if (state.filter.isActive) {
-                    TextButton(
-                        onClick = viewModel::clearFilters,
-                        modifier = Modifier.testTag("filter_reset"),
-                    ) {
-                        Text(stringResource(R.string.filters_reset))
-                    }
                 }
             }
 
@@ -504,6 +490,35 @@ fun ReminderListScreen(
                         ) {
                             Text(stringResource(R.string.filters_reset))
                         }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.filters_day_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = state.filter.selectedDay == null,
+                        onClick = viewModel::clearDayFilter,
+                        label = { Text(stringResource(R.string.filters_all_days)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.testTag("day_filter_clear"),
+                    )
+                    val selectedDay = state.filter.selectedDay
+                    if (selectedDay != null) {
+                        Text(
+                            text = DateTimeFormatter.ofPattern("dd.MM.yyyy").format(selectedDay),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 Text(

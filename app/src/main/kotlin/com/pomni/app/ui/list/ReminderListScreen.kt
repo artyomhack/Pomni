@@ -2,21 +2,25 @@ package com.pomni.app.ui.list
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -44,12 +49,19 @@ import com.pomni.app.R
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.Urgency
+import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
+import com.pomni.app.ui.activeCountByDay
+import com.pomni.app.ui.dateStripDays
+import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
 import com.pomni.app.ui.urgencyLabelRes
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private const val NO_REMINDER_ID = 0L
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderListScreen(
     viewModel: ReminderListViewModel,
@@ -121,13 +133,13 @@ fun ReminderListScreen(
     }
 
     Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(title = { Text(stringResource(R.string.app_name)) })
-        },
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddClick,
                 modifier = Modifier.testTag("fab_add"),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             ) {
                 Text(
                     text = stringResource(R.string.add_symbol),
@@ -141,10 +153,18 @@ fun ReminderListScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 12.dp),
+            )
+
+            DateStripRow(active = state.active)
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -226,6 +246,7 @@ fun ReminderListScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("reminder_list"),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                 ) {
                     items(state.active, key = { "active-${it.id}" }) { reminder ->
                         ReminderListItem(
@@ -261,6 +282,81 @@ fun ReminderListScreen(
 }
 
 @Composable
+private fun DateStripRow(active: List<Reminder>) {
+    val today = remember { LocalDate.now() }
+    val days = remember(today) { dateStripDays(today, DATE_STRIP_DEFAULT_DAYS) }
+    val counts = remember(active, today) { activeCountByDay(active, ZoneId.systemDefault()) }
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("date_strip"),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(days, key = { it.toEpochDay() }) { day ->
+            DateStripDay(
+                day = day,
+                isToday = day == today,
+                activeCount = counts[day] ?: 0,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateStripDay(day: LocalDate, isToday: Boolean, activeCount: Int) {
+    val container = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val content = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(container)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("date_strip_day_$dayTag"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(dayLabelRes(day.dayOfWeek)),
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+        )
+        Text(
+            text = day.dayOfMonth.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = content,
+        )
+        if (activeCount > 0) {
+            val badgeContainer = if (isToday) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            val badgeContent = if (isToday) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onPrimary
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(badgeContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("date_strip_count_$dayTag"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = activeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeContent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReminderListItem(
     reminder: Reminder,
     topicName: String?,
@@ -269,14 +365,9 @@ private fun ReminderListItem(
     onClick: () -> Unit,
 ) {
     val overdue = !reminder.isCompleted && reminder.dueAtUtc < System.currentTimeMillis()
-    val dueText = formatDueAt(reminder.dueAtUtc)
-    val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
-    val overdueLabel = stringResource(R.string.overdue)
     val meta = buildList {
-        add(dueText)
-        add(urgencyLabel)
+        add(formatDueAt(reminder.dueAtUtc))
         if (topicName != null) add(topicName)
-        if (overdue) add(overdueLabel)
     }.joinToString(" · ")
 
     Card(
@@ -285,9 +376,15 @@ private fun ReminderListItem(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("reminder_item_${reminder.id}")
             .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (busy) {
@@ -312,7 +409,7 @@ private fun ReminderListItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = reminder.text,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else null,
                 )
                 Text(
@@ -320,7 +417,42 @@ private fun ReminderListItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Row(
+                    modifier = Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusPill(
+                        label = stringResource(urgencyLabelRes(reminder.urgency)),
+                        emphasized = reminder.urgency == Urgency.URGENT,
+                    )
+                    if (reminder.isCompleted) {
+                        StatusPill(
+                            label = stringResource(R.string.status_completed),
+                            emphasized = false,
+                        )
+                    } else if (overdue) {
+                        StatusPill(
+                            label = stringResource(R.string.overdue),
+                            emphasized = true,
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun StatusPill(label: String, emphasized: Boolean) {
+    val container = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val content = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = content,
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(container)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }

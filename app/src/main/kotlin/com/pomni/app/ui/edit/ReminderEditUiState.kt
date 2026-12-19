@@ -19,8 +19,6 @@ data class ReminderEditUiState(
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
     val description: List<DescriptionBlock> = emptyList(),
-    val descriptionVoicePath: String? = null,
-    val descriptionVoiceDurationMs: Long? = null,
     val topics: List<Topic> = emptyList(),
     val textError: FormError? = null,
     val dueAtError: FormError? = null,

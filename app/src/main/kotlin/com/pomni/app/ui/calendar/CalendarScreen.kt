@@ -1,8 +1,7 @@
 package com.pomni.app.ui.calendar
-import com.pomni.app.ui.description.VoiceNotePlayer
 import com.pomni.app.ui.description.DescriptionContent
 import com.pomni.app.data.VoiceNoteStore
-import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.decodeReminderDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
@@ -649,28 +648,19 @@ private fun CalendarDetailDialog(
                         modifier = Modifier.testTag("calendar_detail_photo"),
                     )
                 }
-                val descBlocks = remember(reminder.description) {
-                    DescriptionCodec.decode(reminder.description)
+                val descBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
+                    decodeReminderDescription(reminder)
                 }
-                if (descBlocks.isNotEmpty() || !reminder.descriptionVoicePath.isNullOrBlank()) {
+                if (descBlocks.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.description_title),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (descBlocks.isNotEmpty()) {
-                        DescriptionContent(
-                            blocks = descBlocks,
-                            modifier = Modifier.testTag("calendar_detail_description"),
-                        )
-                    }
-                    if (!reminder.descriptionVoicePath.isNullOrBlank()) {
-                        VoiceNotePlayer(
-                            relativePath = reminder.descriptionVoicePath,
-                            durationMs = reminder.descriptionVoiceDurationMs,
-                            voiceNoteStore = voiceNoteStore,
-                            modifier = Modifier.testTag("calendar_detail_voice"),
-                        )
-                    }
+                    DescriptionContent(
+                        blocks = descBlocks,
+                        voiceNoteStore = voiceNoteStore,
+                        modifier = Modifier.testTag("calendar_detail_description"),
+                    )
                 }
                 val comment = reminder.completionComment
                 Text(

@@ -4,10 +4,8 @@ import android.media.MediaPlayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +37,7 @@ fun formatVoiceDuration(durationMs: Long?): String {
 @Composable
 fun DescriptionContent(
     blocks: List<DescriptionBlock>,
+    voiceNoteStore: VoiceNoteStore,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -69,6 +68,13 @@ fun DescriptionContent(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+                is DescriptionBlock.VoiceNote -> {
+                    VoiceNotePlayer(
+                        relativePath = block.relativePath,
+                        durationMs = block.durationMs,
+                        voiceNoteStore = voiceNoteStore,
+                    )
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.pomni.app.ui.edit
 import com.pomni.app.ui.description.VoiceNotePlayer
 import com.pomni.app.ui.description.DescriptionEditorDialog
 import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.VoiceNoteStore
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -236,7 +237,7 @@ fun ReminderEditScreen(
                 )
 
                 Text(text = stringResource(R.string.description_title), style = MaterialTheme.typography.titleSmall)
-                if (state.description.isEmpty() && state.descriptionVoicePath == null) {
+                if (state.description.isEmpty()) {
                     FormFieldButton(
                         text = stringResource(R.string.description_add),
                         onClick = { descriptionEditorOpen = true },
@@ -253,20 +254,11 @@ fun ReminderEditScreen(
                             .testTag("description_preview"),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (state.description.isNotEmpty()) {
-                            DescriptionContent(
-                                blocks = state.description,
-                                modifier = Modifier.testTag("description_preview_content"),
-                            )
-                        }
-                        if (state.descriptionVoicePath != null) {
-                            VoiceNotePlayer(
-                                relativePath = state.descriptionVoicePath,
-                                durationMs = state.descriptionVoiceDurationMs,
-                                voiceNoteStore = voiceNoteStore,
-                                modifier = Modifier.testTag("description_preview_voice"),
-                            )
-                        }
+                        DescriptionContent(
+                            blocks = state.description,
+                            voiceNoteStore = voiceNoteStore,
+                            modifier = Modifier.testTag("description_preview_content"),
+                        )
                         Text(
                             text = stringResource(R.string.description_edit),
                             style = MaterialTheme.typography.labelLarge,
@@ -614,11 +606,9 @@ fun ReminderEditScreen(
     if (descriptionEditorOpen) {
         DescriptionEditorDialog(
             initialBlocks = state.description,
-            initialVoicePath = state.descriptionVoicePath,
-            initialVoiceDurationMs = state.descriptionVoiceDurationMs,
             onDismiss = { descriptionEditorOpen = false },
-            onSave = { blocks, voicePath, voiceDurationMs ->
-                viewModel.onDescriptionChange(blocks, voicePath, voiceDurationMs)
+            onSave = { blocks ->
+                viewModel.onDescriptionChange(blocks)
                 descriptionEditorOpen = false
             },
         )
@@ -647,7 +637,9 @@ fun ReminderEditScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
-                        voiceNoteStore.delete(state.descriptionVoicePath)
+                        state.description
+                            .filterIsInstance<DescriptionBlock.VoiceNote>()
+                            .forEach { voiceNoteStore.delete(it.relativePath) }
                         viewModel.delete()
                     },
                     modifier = Modifier.testTag("delete_confirm_button"),

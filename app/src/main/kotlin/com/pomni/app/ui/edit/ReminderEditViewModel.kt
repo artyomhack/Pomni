@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
@@ -66,9 +67,7 @@ class ReminderEditViewModel(
                     topicId = reminder.topicId,
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
-                    description = DescriptionCodec.decode(reminder.description),
-                    descriptionVoicePath = reminder.descriptionVoicePath,
-                    descriptionVoiceDurationMs = reminder.descriptionVoiceDurationMs,
+                    description = decodeReminderDescription(reminder),
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -125,18 +124,8 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(alarmEnabled = checked) }
     }
 
-    fun onDescriptionChange(
-        blocks: List<DescriptionBlock>,
-        voicePath: String?,
-        voiceDurationMs: Long?,
-    ) {
-        _uiState.update {
-            it.copy(
-                description = blocks,
-                descriptionVoicePath = voicePath,
-                descriptionVoiceDurationMs = voiceDurationMs,
-            )
-        }
+    fun onDescriptionChange(blocks: List<DescriptionBlock>) {
+        _uiState.update { it.copy(description = blocks) }
     }
 
     fun onTranscribedText(text: String) {
@@ -202,8 +191,8 @@ class ReminderEditViewModel(
                     requirePhotoConfirmation = current.requirePhotoConfirmation,
                     alarmEnabled = current.alarmEnabled,
                     description = DescriptionCodec.encode(current.description),
-                    descriptionVoicePath = current.descriptionVoicePath,
-                    descriptionVoiceDurationMs = current.descriptionVoiceDurationMs,
+                    descriptionVoicePath = null,
+                    descriptionVoiceDurationMs = null,
                 )
             } else {
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
@@ -219,8 +208,8 @@ class ReminderEditViewModel(
                         requirePhotoConfirmation = current.requirePhotoConfirmation,
                         alarmEnabled = current.alarmEnabled,
                         description = DescriptionCodec.encode(current.description),
-                        descriptionVoicePath = current.descriptionVoicePath,
-                        descriptionVoiceDurationMs = current.descriptionVoiceDurationMs,
+                        descriptionVoicePath = null,
+                        descriptionVoiceDurationMs = null,
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated

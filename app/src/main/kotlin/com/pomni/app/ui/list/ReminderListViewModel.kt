@@ -39,9 +39,11 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
     }
 
     fun toggleDay(day: LocalDate) {
-        filter.value = filter.value.let { current ->
-            current.copy(selectedDay = if (current.selectedDay == day) null else day)
-        }
+        filter.value = filter.value.copy(selectedDay = day)
+    }
+
+    fun clearDayFilter() {
+        filter.value = filter.value.copy(selectedDay = null)
     }
 
     fun toggleTopic(topicId: Long) {

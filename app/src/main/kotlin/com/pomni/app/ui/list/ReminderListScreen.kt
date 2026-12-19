@@ -77,7 +77,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
-import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
@@ -330,6 +331,14 @@ fun ReminderListScreen(
                             stringResource(R.string.filters_title)
                         },
                     )
+                }
+                if (state.filter.selectedDay != null) {
+                    TextButton(
+                        onClick = viewModel::clearDayFilter,
+                        modifier = Modifier.testTag("day_filter_clear"),
+                    ) {
+                        Text(stringResource(R.string.filters_all_days))
+                    }
                 }
                 if (state.filter.isActive) {
                     TextButton(
@@ -813,14 +822,16 @@ private fun ReminderListItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val hasDescription = !reminder.description.isNullOrBlank() ||
-                    !reminder.descriptionVoicePath.isNullOrBlank()
+                val descriptionBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
+                    decodeReminderDescription(reminder)
+                }
+                val hasDescription = descriptionBlocks.isNotEmpty()
                 if (hasDescription) {
-                    val previewText = remember(reminder.description) {
-                        DescriptionCodec.decode(reminder.description)
-                            .firstOrNull { it.text.isNotBlank() }
-                            ?.text
-                    } ?: stringResource(R.string.description_voice_note)
+                    val previewText = descriptionBlocks
+                        .firstOrNull { it is DescriptionBlock.Paragraph || it is DescriptionBlock.ChecklistItem }
+                        ?.text
+                        ?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.description_voice_note)
                     Row(
                         modifier = Modifier
                             .padding(top = 4.dp)

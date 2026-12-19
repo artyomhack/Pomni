@@ -158,6 +158,12 @@
     <string name="date_picker_title">Выберите дату</string>
     <string name="notification_channel_alarms">Будильники</string>
     <string name="close">Закрыть</string>
+    <string name="completed_today">Сегодня</string>
+    <string name="completed_yesterday">Вчера</string>
+    <string name="filters_reset">Сбросить</string>
+    <string name="empty_filter_state">Ничего не найдено по выбранным фильтрам</string>
+    <string name="exact_alarm_title">Точные напоминания отключены</string>
+    <string name="notifications_disabled_title">Уведомления выключены</string>
     <string name="calendar_detail_no_comment">Комментария пока нет</string>
     <string name="topic_error_empty_name">Введите название тематики</string>
     <string name="topic_error_name_too_long">Название не длиннее 50 символов</string>

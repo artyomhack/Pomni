@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.Urgency
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -11,18 +12,62 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.time.LocalDate
 
 class ReminderListViewModel(private val repository: ReminderRepository) : ViewModel() {
 
     private val showCompleted = MutableStateFlow(false)
+    private val filter = MutableStateFlow(ReminderFilterState())
 
     val uiState: StateFlow<ReminderListUiState> =
-        combine(repository.observeActive(), repository.observeCompleted(), showCompleted) { active, completed, show ->
-            ReminderListUiState(active = active, completed = completed, showCompleted = show)
+        combine(
+            repository.observeActive(),
+            repository.observeCompleted(),
+            showCompleted,
+            filter,
+        ) { active, completed, show, filterState ->
+            ReminderListUiState(
+                active = active,
+                completed = completed,
+                showCompleted = show,
+                filter = filterState,
+            )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ReminderListUiState())
 
     fun setShowCompleted(show: Boolean) {
         showCompleted.value = show
+    }
+
+    fun toggleDay(day: LocalDate) {
+        filter.value = filter.value.let { current ->
+            current.copy(selectedDay = if (current.selectedDay == day) null else day)
+        }
+    }
+
+    fun toggleTopic(topicId: Long) {
+        filter.value = filter.value.let { current ->
+            val ids = if (topicId in current.selectedTopicIds) {
+                current.selectedTopicIds - topicId
+            } else {
+                current.selectedTopicIds + topicId
+            }
+            current.copy(selectedTopicIds = ids)
+        }
+    }
+
+    fun toggleUrgency(urgency: Urgency) {
+        filter.value = filter.value.let { current ->
+            val urgencies = if (urgency in current.selectedUrgencies) {
+                current.selectedUrgencies - urgency
+            } else {
+                current.selectedUrgencies + urgency
+            }
+            current.copy(selectedUrgencies = urgencies)
+        }
+    }
+
+    fun clearFilters() {
+        filter.value = ReminderFilterState()
     }
 
     fun setCompleted(id: Long, completed: Boolean) {

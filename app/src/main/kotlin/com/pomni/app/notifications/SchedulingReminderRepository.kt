@@ -1,6 +1,7 @@
 package com.pomni.app.notifications
 
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.TopicSaveResult
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
@@ -76,6 +77,23 @@ class SchedulingReminderRepository(
     }
 
     override suspend fun getOrCreateTopic(name: String): Long = delegate.getOrCreateTopic(name)
+
+    override suspend fun createTopic(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult = delegate.createTopic(name, iconKey, colorKey, customIconPath)
+
+    override suspend fun updateTopic(
+        id: Long,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        customIconPath: String?,
+    ): TopicSaveResult = delegate.updateTopic(id, name, iconKey, colorKey, customIconPath)
+
+    override suspend fun deleteTopic(id: Long) = delegate.deleteTopic(id)
 
     override suspend fun ensureDefaultTopics() = delegate.ensureDefaultTopics()
 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -94,6 +95,7 @@ fun ReminderListScreen(
     onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
+    onPersonalizationClick: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
@@ -227,11 +229,27 @@ fun ReminderListScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 12.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onPersonalizationClick,
+                    modifier = Modifier.testTag("personalization_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_personalization),
+                        contentDescription = stringResource(R.string.personalization_open),
+                    )
+                }
+            }
 
             DateStripRow(active = state.active)
 

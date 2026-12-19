@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class RoomDatabaseV2Test {
+class RoomDatabaseV3Test {
 
     private lateinit var db: PomniDatabase
 
@@ -36,8 +36,8 @@ class RoomDatabaseV2Test {
     }
 
     @Test
-    fun `database version is 2`() {
-        assertEquals(2, db.openHelper.readableDatabase.version)
+    fun `database version is 3`() {
+        assertEquals(3, db.openHelper.readableDatabase.version)
     }
 
     @Test
@@ -64,5 +64,41 @@ class RoomDatabaseV2Test {
         assertNull(storedWithout.completedAtUtc)
         assertNull(storedWithout.completionComment)
         assertFalse(storedWithout.isCompleted)
+    }
+
+    @Test
+    fun `topic style fields and alarm flag round-trip with defaults`() = runBlocking {
+        val topicId = db.topicDao().insert(
+            com.pomni.app.data.db.Topic(
+                name = "Спорт",
+                createdAtUtc = 1,
+                iconKey = "sport",
+                colorKey = "teal",
+                customIconPath = "topic_icons/x.svg",
+            ),
+        )
+        val topic = db.topicDao().getById(topicId)!!
+        assertEquals("sport", topic.iconKey)
+        assertEquals("teal", topic.colorKey)
+        assertEquals("topic_icons/x.svg", topic.customIconPath)
+
+        val defaultTopicId = db.topicDao().insert(
+            com.pomni.app.data.db.Topic(name = "Другое", createdAtUtc = 1),
+        )
+        val defaultTopic = db.topicDao().getById(defaultTopicId)!!
+        assertEquals("other", defaultTopic.iconKey)
+        assertEquals("blue", defaultTopic.colorKey)
+        assertNull(defaultTopic.customIconPath)
+
+        val reminderId = db.reminderDao().insert(
+            Reminder(text = "Будильник", dueAtUtc = 100, createdAtUtc = 1, alarmEnabled = true),
+        )
+        val reminder = db.reminderDao().getById(reminderId)!!
+        assertEquals(true, reminder.alarmEnabled)
+
+        val defaultReminderId = db.reminderDao().insert(
+            Reminder(text = "Без будильника", dueAtUtc = 100, createdAtUtc = 1),
+        )
+        assertEquals(false, db.reminderDao().getById(defaultReminderId)!!.alarmEnabled)
     }
 }

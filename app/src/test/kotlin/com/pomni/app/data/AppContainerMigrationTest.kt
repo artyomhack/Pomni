@@ -24,7 +24,7 @@ class AppContainerMigrationTest {
     }
 
     @Test
-    fun `production database builder registers migration 1 to 2 and reads legacy row`() = runBlocking {
+    fun `production database builder registers migrations and reads legacy row`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "container-migration-test.db"
         val path = context.getDatabasePath(databaseName).absolutePath
@@ -43,7 +43,8 @@ class AppContainerMigrationTest {
             assertEquals("Старое", old!!.text)
             assertNull(old.completedAtUtc)
             assertNull(old.completionComment)
-            assertEquals(2, db.openHelper.readableDatabase.version)
+            assertEquals(3, db.openHelper.readableDatabase.version)
+            assertEquals(false, old.alarmEnabled)
         } finally {
             db.close()
         }

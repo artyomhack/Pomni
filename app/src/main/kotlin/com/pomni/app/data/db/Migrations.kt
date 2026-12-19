@@ -9,3 +9,15 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         db.execSQL("ALTER TABLE reminders ADD COLUMN completionComment TEXT")
     }
 }
+
+val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE topics ADD COLUMN iconKey TEXT NOT NULL DEFAULT 'other'")
+        db.execSQL("ALTER TABLE topics ADD COLUMN colorKey TEXT NOT NULL DEFAULT 'blue'")
+        db.execSQL("ALTER TABLE topics ADD COLUMN customIconPath TEXT")
+        db.execSQL("ALTER TABLE reminders ADD COLUMN alarmEnabled INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE topics SET iconKey = 'work', colorKey = 'blue' WHERE name = 'Работа'")
+        db.execSQL("UPDATE topics SET iconKey = 'home', colorKey = 'green' WHERE name = 'Дом'")
+        db.execSQL("UPDATE topics SET iconKey = 'personal', colorKey = 'amber' WHERE name = 'Личное'")
+    }
+}

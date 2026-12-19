@@ -43,7 +43,7 @@ class AppContainerMigrationTest {
             assertEquals("Старое", old!!.text)
             assertNull(old.completedAtUtc)
             assertNull(old.completionComment)
-            assertEquals(4, db.openHelper.readableDatabase.version)
+            assertEquals(5, db.openHelper.readableDatabase.version)
             assertEquals(false, old.alarmEnabled)
             assertNull(old.description)
         } finally {

@@ -15,7 +15,7 @@ data class ReminderEditUiState(
     val urgency: Urgency = Urgency.NORMAL,
     val recurrence: Recurrence = Recurrence.NONE,
     val repeatDays: Set<DayOfWeek> = emptySet(),
-    val topicId: Long? = null,
+    val topicIds: Set<Long> = emptySet(),
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
     val description: List<DescriptionBlock> = emptyList(),
@@ -26,4 +26,6 @@ data class ReminderEditUiState(
     val isSaved: Boolean = false,
     val isDeleted: Boolean = false,
     val isLoading: Boolean = false,
-)
+) {
+    val topicId: Long? get() = topicIds.firstOrNull()
+}

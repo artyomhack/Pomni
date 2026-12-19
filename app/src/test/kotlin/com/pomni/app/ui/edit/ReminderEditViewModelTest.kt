@@ -354,6 +354,38 @@ class ReminderEditViewModelTest {
     }
 
     @Test
+    fun `multiple topics are toggled saved and loaded`() {
+        startNew()
+        viewModel.onTextChange("С темами")
+        viewModel.onTopicToggle(3L)
+        viewModel.onTopicToggle(7L)
+        viewModel.onTopicToggle(9L)
+        viewModel.onTopicToggle(7L)
+        advance()
+
+        assertEquals(setOf(3L, 9L), state().topicIds)
+
+        viewModel.save()
+        advance()
+
+        val call = repository.createCalls.single()
+        assertEquals(listOf(3L, 9L), call.topicIds)
+        assertEquals(3L, call.topicId)
+
+        val savedId = repository.currentReminders().single().id
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(savedId)
+        advance()
+        assertEquals(setOf(3L, 9L), editing.uiState.value.topicIds)
+
+        editing.onTopicRemove(3L)
+        advance()
+        editing.save()
+        advance()
+        assertEquals(listOf(9L), repository.currentReminders().single().topicIds)
+    }
+
+    @Test
     fun `alarm flag is saved on create`() {
         startNew()
         viewModel.onTextChange("X")

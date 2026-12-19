@@ -23,6 +23,7 @@ interface ReminderRepository {
         dueAtUtc: Long,
         urgency: Urgency,
         topicId: Long?,
+        topicIds: List<Long> = emptyList(),
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,

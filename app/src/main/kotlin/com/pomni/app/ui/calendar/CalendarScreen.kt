@@ -1,4 +1,6 @@
 package com.pomni.app.ui.calendar
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.pomni.app.ui.description.DescriptionContent
 import com.pomni.app.data.VoiceNoteStore
 import com.pomni.app.data.decodeReminderDescription
@@ -68,6 +70,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.TopicChip
@@ -304,7 +307,7 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topic = reminder.topicId?.let { topicById[it] },
+                                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
                                 onClick = { onPlannedClick(reminder.id) },
                             )
@@ -321,7 +324,7 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topic = reminder.topicId?.let { topicById[it] },
+                                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
                                 photoStore = photoStore,
                                 onEditComment = { editingCommentReminderId = reminder.id },
@@ -379,12 +382,13 @@ fun CalendarScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlannedCalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topic: Topic?,
+    topics: List<Topic>,
     iconStore: TopicIconStorage,
     onClick: () -> Unit,
 ) {
@@ -423,9 +427,9 @@ private fun PlannedCalendarItem(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 StatusPill(
                     text = urgencyLabel,
@@ -433,7 +437,7 @@ private fun PlannedCalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topic != null) {
+                topics.forEach { topic ->
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
@@ -441,12 +445,13 @@ private fun PlannedCalendarItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topic: Topic?,
+    topics: List<Topic>,
     iconStore: TopicIconStorage,
     photoStore: PhotoStore,
     onEditComment: () -> Unit,
@@ -489,9 +494,9 @@ private fun CalendarItem(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 StatusPill(
                     text = urgencyLabel,
@@ -499,7 +504,7 @@ private fun CalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topic != null) {
+                topics.forEach { topic ->
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
             }

@@ -83,6 +83,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
@@ -409,7 +410,7 @@ fun ReminderListScreen(
                     items(filteredActive, key = { "active-${it.id}" }) { reminder ->
                         ReminderListItem(
                             reminder = reminder,
-                            topic = reminder.topicId?.let { topicById[it] },
+                            topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                             iconStore = iconStore,
                             busy = reminder.id == photoBusyReminderId,
                             onCompleteClick = { onCompleteClick(reminder) },
@@ -447,7 +448,7 @@ fun ReminderListScreen(
                             items(group.reminders, key = { "completed-${it.id}" }) { reminder ->
                                 ReminderListItem(
                                     reminder = reminder,
-                                    topic = reminder.topicId?.let { topicById[it] },
+                                    topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                     iconStore = iconStore,
                                     busy = reminder.id == photoBusyReminderId,
                                     onCompleteClick = { onCompleteClick(reminder) },
@@ -787,7 +788,7 @@ private fun PermissionBanner(
 @Composable
 private fun ReminderListItem(
     reminder: Reminder,
-    topic: Topic?,
+    topics: List<Topic>,
     iconStore: TopicIconStorage,
     busy: Boolean,
     onCompleteClick: () -> Unit,
@@ -875,9 +876,10 @@ private fun ReminderListItem(
                         )
                     }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     StatusPill(
                         label = stringResource(urgencyLabelRes(reminder.urgency)),
@@ -885,7 +887,7 @@ private fun ReminderListItem(
                         containerColor = UrgencyColors.container(reminder.urgency),
                         contentColor = UrgencyColors.content(reminder.urgency),
                     )
-                    if (topic != null) {
+                    topics.forEach { topic ->
                         TopicChip(topic = topic, iconStore = iconStore)
                     }
                     if (reminder.isCompleted) {

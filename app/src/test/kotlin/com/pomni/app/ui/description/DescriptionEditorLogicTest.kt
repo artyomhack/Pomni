@@ -1,0 +1,105 @@
+package com.pomni.app.ui.description
+
+import com.pomni.app.data.DescriptionBlock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DescriptionEditorLogicTest {
+
+    private fun editable(id: Long, block: DescriptionBlock) = EditableBlock(id, block)
+
+    @Test
+    fun `backspace deletes character before cursor in same line`() {
+        val blocks = listOf(editable(1, DescriptionBlock.Paragraph("Привет")))
+        val result = deleteBackwardInBlocks(blocks, 1, 6, 6)!!
+        assertEquals("Приве", (result.blocks.single().block as DescriptionBlock.Paragraph).text)
+        assertEquals(5, result.selection)
+        assertEquals(1L, result.blockId)
+    }
+
+    @Test
+    fun `backspace deletes selected range`() {
+        val blocks = listOf(editable(1, DescriptionBlock.Paragraph("Привет мир")))
+        val result = deleteBackwardInBlocks(blocks, 1, 6, 10)!!
+        assertEquals("Привет", (result.blocks.single().block as DescriptionBlock.Paragraph).text)
+        assertEquals(6, result.selection)
+    }
+
+    @Test
+    fun `backspace on empty line merges previous text preserving style and type`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.ChecklistItem("Купить хлеб", checked = true, bold = true)),
+            editable(2, DescriptionBlock.Paragraph("")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 2, 0, 0)!!
+        assertEquals(1, result.blocks.size)
+        val merged = result.blocks.single().block as DescriptionBlock.ChecklistItem
+        assertEquals("Купить хлеб", merged.text)
+        assertTrue(merged.checked)
+        assertTrue(merged.bold)
+        assertEquals("Купить хлеб".length, result.selection)
+        assertEquals(2L, result.blockId)
+    }
+
+    @Test
+    fun `backspace at start of non empty line joins with previous line`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Первая ")),
+            editable(2, DescriptionBlock.Paragraph("вторая")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 2, 0, 0)!!
+        assertEquals("Первая вторая", (result.blocks.single().block as DescriptionBlock.Paragraph).text)
+        assertEquals("Первая ".length, result.selection)
+    }
+
+    @Test
+    fun `backspace at start returns null when previous block is voice note`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Выше")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.Paragraph("")),
+        )
+        assertNull(deleteBackwardInBlocks(blocks, 3, 0, 0))
+    }
+
+    @Test
+    fun `insert paragraph after line above voice skips voice blocks`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Текст")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+            editable(3, DescriptionBlock.VoiceNote("voice_notes/b.m4a", 2000L)),
+            editable(4, DescriptionBlock.Paragraph("Ниже")),
+        )
+        val (updated, newId) = insertBlockAfterActive(blocks, activeId = 1, newBlock = DescriptionBlock.Paragraph(""), newId = 5)
+        assertEquals(5L, newId)
+        assertEquals(listOf(1L, 2L, 3L, 5L, 4L), updated.map { it.id })
+    }
+
+    @Test
+    fun `insert block without skip goes immediately after active`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Текст")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+        )
+        val (updated, _) = insertBlockAfterActive(
+            blocks,
+            activeId = 1,
+            newBlock = DescriptionBlock.ChecklistItem(""),
+            newId = 9,
+            skipVoice = false,
+        )
+        assertEquals(listOf(1L, 9L, 2L), updated.map { it.id })
+    }
+
+    @Test
+    fun `insert after voice places new line right below voice`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Текст")),
+            editable(2, DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L)),
+        )
+        val (updated, _) = insertBlockAfterActive(blocks, activeId = 2, newBlock = DescriptionBlock.Paragraph(""), newId = 6)
+        assertEquals(listOf(1L, 2L, 6L), updated.map { it.id })
+    }
+}

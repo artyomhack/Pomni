@@ -120,6 +120,7 @@
     <string name="personalization_back">Назад</string>
     <string name="topics_section">Тематики</string>
     <string name="topic_add">Добавить тематику</string>
+    <string name="topic_choose">Выбрать тематики</string>
     <string name="topic_edit">Изменить</string>
     <string name="topic_delete">Удалить</string>
     <string name="topic_editor_new">Новая тематика</string>

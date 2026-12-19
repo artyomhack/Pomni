@@ -5,18 +5,20 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class RoomDatabaseV4Test {
+class RoomDatabaseV5Test {
 
     private lateinit var db: PomniDatabase
 
@@ -36,8 +38,8 @@ class RoomDatabaseV4Test {
     }
 
     @Test
-    fun `database version is 4`() {
-        assertEquals(4, db.openHelper.readableDatabase.version)
+    fun `database version is 5`() {
+        assertEquals(5, db.openHelper.readableDatabase.version)
     }
 
     @Test
@@ -124,5 +126,30 @@ class RoomDatabaseV4Test {
         assertNull(plain.description)
         assertNull(plain.descriptionVoicePath)
         assertNull(plain.descriptionVoiceDurationMs)
+    }
+
+    @Test
+    fun `topicIds list round-trips through Room`() = runBlocking {
+        db.topicDao().insert(com.pomni.app.data.db.Topic(id = 2, name = "Дом", createdAtUtc = 1))
+        db.topicDao().insert(com.pomni.app.data.db.Topic(id = 3, name = "Работа", createdAtUtc = 1))
+        val id = db.reminderDao().insert(
+            Reminder(
+                text = "Несколько тем",
+                dueAtUtc = 100,
+                createdAtUtc = 1,
+                topicId = 2,
+                topicIds = listOf(2L, 5L, 7L),
+            ),
+        )
+        val stored = db.reminderDao().getById(id)!!
+        assertEquals(listOf(2L, 5L, 7L), stored.topicIds)
+        assertEquals(2L, stored.resolvedTopicIds.first())
+
+        val legacyId = db.reminderDao().insert(
+            Reminder(text = "Старая", dueAtUtc = 100, topicId = 3, createdAtUtc = 1),
+        )
+        val legacy = db.reminderDao().getById(legacyId)!!
+        assertTrue(legacy.topicIds.isEmpty())
+        assertEquals(listOf(3L), legacy.resolvedTopicIds)
     }
 }

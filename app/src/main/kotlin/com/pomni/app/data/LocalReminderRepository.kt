@@ -30,6 +30,7 @@ class LocalReminderRepository(
         dueAtUtc: Long,
         urgency: Urgency,
         topicId: Long?,
+        topicIds: List<Long>,
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
@@ -37,12 +38,15 @@ class LocalReminderRepository(
         description: String?,
         descriptionVoicePath: String?,
         descriptionVoiceDurationMs: Long?,
-    ): Long = reminderDao.insert(
+    ): Long {
+        val resolvedTopics = if (topicIds.isNotEmpty()) topicIds.distinct() else listOfNotNull(topicId)
+        return reminderDao.insert(
         Reminder(
             text = text,
             dueAtUtc = dueAtUtc,
             urgency = urgency,
-            topicId = topicId,
+            topicId = resolvedTopics.firstOrNull(),
+            topicIds = resolvedTopics,
             recurrence = recurrence,
             repeatDays = if (recurrence == Recurrence.CUSTOM_DAYS) repeatDays else emptySet(),
             requirePhotoConfirmation = requirePhotoConfirmation,
@@ -52,7 +56,8 @@ class LocalReminderRepository(
             descriptionVoiceDurationMs = descriptionVoiceDurationMs,
             createdAtUtc = clock.millis(),
         ),
-    )
+        )
+    }
 
     override suspend fun updateReminder(reminder: Reminder) {
         reminderDao.update(reminder)

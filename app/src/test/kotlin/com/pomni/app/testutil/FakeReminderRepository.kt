@@ -25,6 +25,7 @@ class FakeReminderRepository(
         val dueAtUtc: Long,
         val urgency: Urgency,
         val topicId: Long?,
+        val topicIds: List<Long> = emptyList(),
         val recurrence: Recurrence,
         val repeatDays: Set<DayOfWeek>,
         val requirePhotoConfirmation: Boolean,
@@ -80,6 +81,7 @@ class FakeReminderRepository(
         dueAtUtc: Long,
         urgency: Urgency,
         topicId: Long?,
+        topicIds: List<Long>,
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
@@ -88,14 +90,16 @@ class FakeReminderRepository(
         descriptionVoicePath: String?,
         descriptionVoiceDurationMs: Long?,
     ): Long {
-        createCalls += CreateCall(text, dueAtUtc, urgency, topicId, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, descriptionVoiceDurationMs)
+        val resolvedTopics = if (topicIds.isNotEmpty()) topicIds.distinct() else listOfNotNull(topicId)
+        createCalls += CreateCall(text, dueAtUtc, urgency, resolvedTopics.firstOrNull(), resolvedTopics, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, descriptionVoiceDurationMs)
         val id = nextReminderId++
         reminders.value = reminders.value + Reminder(
             id = id,
             text = text,
             dueAtUtc = dueAtUtc,
             urgency = urgency,
-            topicId = topicId,
+            topicId = resolvedTopics.firstOrNull(),
+            topicIds = resolvedTopics,
             recurrence = recurrence,
             repeatDays = repeatDays,
             requirePhotoConfirmation = requirePhotoConfirmation,

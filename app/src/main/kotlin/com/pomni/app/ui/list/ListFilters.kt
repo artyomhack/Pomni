@@ -2,6 +2,7 @@ package com.pomni.app.ui.list
 
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedTopicIds
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -28,7 +29,7 @@ fun filterReminders(
     val matchesDay = filter.selectedDay == null ||
         localDate(reminder.dueAtUtc, zone) == filter.selectedDay
     val matchesTopic = filter.selectedTopicIds.isEmpty() ||
-        reminder.topicId in filter.selectedTopicIds
+        reminder.resolvedTopicIds.any { it in filter.selectedTopicIds }
     val matchesUrgency = filter.selectedUrgencies.isEmpty() ||
         reminder.urgency in filter.selectedUrgencies
     matchesDay && matchesTopic && matchesUrgency

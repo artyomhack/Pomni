@@ -29,3 +29,10 @@ val MIGRATION_3_4: Migration = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE reminders ADD COLUMN descriptionVoiceDurationMs INTEGER")
     }
 }
+
+val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminders ADD COLUMN topicIds TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE reminders SET topicIds = CAST(topicId AS TEXT) WHERE topicId IS NOT NULL")
+    }
+}

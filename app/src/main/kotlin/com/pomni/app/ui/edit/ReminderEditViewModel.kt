@@ -9,6 +9,7 @@ import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +65,7 @@ class ReminderEditViewModel(
                     urgency = reminder.urgency,
                     recurrence = reminder.recurrence,
                     repeatDays = reminder.repeatDays,
-                    topicId = reminder.topicId,
+                    topicIds = reminder.resolvedTopicIds.toSet(),
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
                     description = decodeReminderDescription(reminder),
@@ -113,7 +114,18 @@ class ReminderEditViewModel(
     }
 
     fun onTopicSelect(topicId: Long?) {
-        _uiState.update { it.copy(topicId = topicId) }
+        _uiState.update { it.copy(topicIds = topicId?.let { setOf(it) } ?: emptySet()) }
+    }
+
+    fun onTopicToggle(topicId: Long) {
+        _uiState.update { current ->
+            val ids = if (topicId in current.topicIds) current.topicIds - topicId else current.topicIds + topicId
+            current.copy(topicIds = ids)
+        }
+    }
+
+    fun onTopicRemove(topicId: Long) {
+        _uiState.update { it.copy(topicIds = it.topicIds - topicId) }
     }
 
     fun onRequirePhotoChange(checked: Boolean) {
@@ -175,7 +187,8 @@ class ReminderEditViewModel(
         }
         saveJob = viewModelScope.launch {
             val current = _uiState.value
-            val topicId = current.topicId
+            val topicIds = current.topicIds.toList()
+            val topicId = topicIds.firstOrNull()
             val repeatDaysOverride =
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
@@ -186,6 +199,7 @@ class ReminderEditViewModel(
                     dueAtUtc = due,
                     urgency = current.urgency,
                     topicId = topicId,
+                    topicIds = topicIds,
                     recurrence = current.recurrence,
                     repeatDays = repeatDaysOverride,
                     requirePhotoConfirmation = current.requirePhotoConfirmation,
@@ -203,6 +217,7 @@ class ReminderEditViewModel(
                         dueAtUtc = due,
                         urgency = current.urgency,
                         topicId = topicId,
+                        topicIds = topicIds,
                         recurrence = current.recurrence,
                         repeatDays = repeatDaysOverride,
                         requirePhotoConfirmation = current.requirePhotoConfirmation,

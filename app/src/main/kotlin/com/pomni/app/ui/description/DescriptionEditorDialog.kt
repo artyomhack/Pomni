@@ -73,7 +73,6 @@ import com.pomni.app.data.VoiceNoteStore
 import kotlinx.coroutines.delay
 import java.io.File
 
-private data class EditableBlock(val id: Long, val block: DescriptionBlock)
 
 @Composable
 fun DescriptionEditorDialog(
@@ -104,6 +103,18 @@ fun DescriptionEditorDialog(
         pendingFocusId = id
         focusRequesters[id]?.requestFocus()
     }
+
+    /** Ручная обработка Backspace: работает одинаково для текста, пустых строк и переноса через строки. */
+    fun deleteBackwardFrom(id: Long): Boolean {
+        val currentText = blocks.firstOrNull { it.id == id }?.block?.text.orEmpty()
+        val selection = textSelections[id] ?: TextRange(currentText.length)
+        val result = deleteBackwardInBlocks(blocks, id, selection.start, selection.end) ?: return false
+        blocks = result.blocks
+        textSelections[id] = TextRange(result.selection)
+        activeId = result.blockId
+        return true
+    }
+
     var isRecording by remember { mutableStateOf(false) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recordStartedAt by remember { mutableLongStateOf(0L) }
@@ -114,18 +125,11 @@ fun DescriptionEditorDialog(
         blocks.mapNotNull { (it.block as? DescriptionBlock.VoiceNote)?.relativePath }.toSet()
 
     fun insertAfterActive(newBlock: DescriptionBlock): Long {
-        val activeIndex = blocks.indexOfFirst { it.id == activeId }
-        var insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
-        // При переходе на новую строку «проскакиваем» голосовые блоки, чтобы новая
-        // строка появлялась после них, а не разрывала текст перед голосовым.
-        while (insertAt < blocks.size && blocks[insertAt].block is DescriptionBlock.VoiceNote) {
-            insertAt++
-        }
-        val editable = EditableBlock(nextId++, newBlock)
-        blocks = blocks.toMutableList().also { it.add(insertAt, editable) }
-        activeId = editable.id
-        pendingFocusId = editable.id
-        return editable.id
+        val (updated, newId) = insertBlockAfterActive(blocks, activeId, newBlock, nextId++)
+        blocks = updated
+        activeId = newId
+        pendingFocusId = newId
+        return newId
     }
 
     fun addVoiceAfterActive(note: DescriptionBlock.VoiceNote) {
@@ -139,8 +143,6 @@ fun DescriptionEditorDialog(
         val isText: (EditableBlock) -> Boolean = {
             it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
         }
-        // Курсор переходит на строку ниже голосового (существующую или новую),
-        // чтобы можно было сразу продолжать текст и применять стили.
         val nextBlock = blocks.getOrNull(insertAt + 1)
         if (nextBlock != null && isText(nextBlock)) {
             activeId = nextBlock.id
@@ -563,42 +565,8 @@ fun DescriptionEditorDialog(
                                                             } else {
                                                                 false
                                                             }
-                                                        } else if (event.key == Key.Backspace && block.text.isEmpty()) {
-                                                            val currentIndex = blocks.indexOfFirst { it.id == item.id }
-                                                            val immediatePrevious = blocks.getOrNull(currentIndex - 1)
-                                                            val immediateIsText = immediatePrevious != null &&
-                                                                (immediatePrevious.block is DescriptionBlock.Paragraph ||
-                                                                    immediatePrevious.block is DescriptionBlock.ChecklistItem)
-                                                            if (immediateIsText) {
-                                                                // Сливаем с предыдущей строкой в этом же поле, не меняя фокус:
-                                                                // удерживаемый Backspace продолжает стирать текст выше.
-                                                                val previousBlock = immediatePrevious.block
-                                                                blocks = blocks
-                                                                    .filterNot { it.id == immediatePrevious.id }
-                                                                    .map { editable ->
-                                                                        if (editable.id == item.id) {
-                                                                            editable.copy(block = previousBlock)
-                                                                        } else {
-                                                                            editable
-                                                                        }
-                                                                    }
-                                                                textSelections[item.id] = TextRange(previousBlock.text.length)
-                                                                activeId = item.id
-                                                                true
-                                                            } else {
-                                                                val previousText = blocks.subList(0, currentIndex.coerceAtLeast(0))
-                                                                    .lastOrNull {
-                                                                        it.block is DescriptionBlock.Paragraph ||
-                                                                            it.block is DescriptionBlock.ChecklistItem
-                                                                    }
-                                                                if (previousText != null) {
-                                                                    blocks = blocks.filterNot { it.id == item.id }
-                                                                    focusTextBlock(previousText.id)
-                                                                    true
-                                                                } else {
-                                                                    false
-                                                                }
-                                                            }
+                                                        } else if (event.key == Key.Backspace) {
+                                                            deleteBackwardFrom(item.id)
                                                         } else {
                                                             false
                                                         }

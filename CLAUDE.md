@@ -9,7 +9,7 @@ Pomni (Помни) — персональное Android-приложение: п
 - Голос: Android `SpeechRecognizer` (Google), `ru-RU` — основной, `en-US` — база; офлайн-пакеты языков запрашиваются/скачиваются заранее, по умолчанию.
 - Напоминания: AlarmManager + локальные уведомления; допустимая задержка доставки — до 60 секунд; в MVP входят повторяющиеся напоминания.
 - `applicationId` и `namespace`: `com.pomni.app`. `minSdk` = 26. `compileSdk`/`targetSdk` — из шаблона Android Studio, не ниже 36.
-- Версии AGP, Kotlin, Compose, Room, KSP и Gradle — из шаблона Android Studio; вручную не поднимать. JDK сборки — JBR из Android Studio (системный JDK 25 не использовать).
+- Версии AGP, Kotlin, Compose и Gradle — из шаблона Android Studio; вручную не поднимать. Room 2.8.5 и KSP 2.3.16 — по спецификации этапа 2 (утверждается человеком), вручную не поднимать. JDK сборки — JBR из Android Studio (системный JDK 25 не использовать).
 - Дистрибуция: сначала личная debug-сборка на устройство POCO X6 5G (Android 16); публикация в Google Play — позже; решения, ухудшающие совместимость с Play, не принимать без человека.
 - Экспорт/бэкап данных — после MVP.
 

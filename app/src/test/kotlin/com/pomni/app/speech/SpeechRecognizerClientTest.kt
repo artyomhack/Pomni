@@ -64,7 +64,9 @@ class SpeechRecognizerClientTest {
             idleMain()
             result.isCompleted || ShadowSpeechRecognizer.getLatestSpeechRecognizer() != null
         }
-        result.getCompletionExceptionOrNull()?.let { throw it }
+        if (result.isCompleted) {
+            result.getCompletionExceptionOrNull()?.let { throw it }
+        }
         return result
     }
 
@@ -157,7 +159,9 @@ class SpeechRecognizerClientTest {
             idleMain()
             deferred.isCompleted || ShadowSpeechRecognizer.getLatestSpeechRecognizer() != null
         }
-        deferred.getCompletionExceptionOrNull()?.let { throw it }
+        if (deferred.isCompleted) {
+            deferred.getCompletionExceptionOrNull()?.let { throw it }
+        }
         val shadow = latestShadow()
         idleMain()
 

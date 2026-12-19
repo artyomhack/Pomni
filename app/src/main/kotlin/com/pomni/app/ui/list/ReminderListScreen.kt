@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -269,17 +270,19 @@ fun ReminderListScreen(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Box(
-                    modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                        .padding(2.dp),
-                ) {
-                    Switch(
-                        checked = state.showCompleted,
-                        onCheckedChange = viewModel::setShowCompleted,
-                        modifier = Modifier.testTag("show_completed_switch"),
-                    )
-                }
+                Switch(
+                    checked = state.showCompleted,
+                    onCheckedChange = viewModel::setShowCompleted,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surface,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.testTag("show_completed_switch"),
+                )
             }
 
             if (!canScheduleExact) {

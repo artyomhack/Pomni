@@ -4,6 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +19,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -44,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -98,7 +107,10 @@ fun ReminderListScreen(
     }
 
     val onMicClick: () -> Unit = {
-        if (!voiceState.isRecognizing) {
+        if (voiceState.isRecognizing) {
+            // Повторное нажатие во время записи отменяет распознавание.
+            voiceViewModel.cancelRecognition()
+        } else {
             val hasPermission = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.RECORD_AUDIO,
@@ -185,11 +197,9 @@ fun ReminderListScreen(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     if (voiceState.isRecognizing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .testTag("mic_progress"),
-                            strokeWidth = 2.dp,
+                        RecordingWaves(
+                            modifier = Modifier.testTag("mic_progress"),
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     } else {
                         Icon(
@@ -515,6 +525,39 @@ private fun ReminderListItem(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecordingWaves(modifier: Modifier = Modifier, color: Color) {
+    val transition = rememberInfiniteTransition(label = "recording_waves")
+    Row(
+        modifier = modifier.width(24.dp).height(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(0, 110, 220, 330, 440).forEachIndexed { index, delayMillis ->
+            val fraction by transition.animateFloat(
+                initialValue = 0.3f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(
+                        durationMillis = 480,
+                        delayMillis = delayMillis,
+                        easing = LinearEasing,
+                    ),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "wave_bar_$index",
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height(18.dp * fraction)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(color),
+            )
         }
     }
 }

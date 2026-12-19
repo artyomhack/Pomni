@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,6 +62,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pomni.app.AppContainer
 import com.pomni.app.R
+import com.pomni.app.speech.OfflineDownloadResult
 import com.pomni.app.ui.calendar.CalendarScreen
 import com.pomni.app.ui.calendar.CalendarViewModel
 import com.pomni.app.ui.edit.ReminderEditScreen
@@ -87,7 +90,7 @@ fun PomniApp(container: AppContainer) {
 
     val voiceViewModel: VoiceInputViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { VoiceInputViewModel(container.speechToText) }
+            initializer { VoiceInputViewModel(container.speechToText, container.networkMonitor) }
         },
     )
     val calendarViewModel: CalendarViewModel = viewModel(
@@ -108,6 +111,13 @@ fun PomniApp(container: AppContainer) {
         SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
     )
     val genericVoiceError = stringResource(R.string.speech_error_generic)
+    val offlineVoiceMessage = stringResource(R.string.speech_offline_message)
+    val downloadPackagesLabel = stringResource(R.string.speech_download_packages)
+    val downloadStartedMessage = stringResource(R.string.speech_download_started)
+    val downloadAlreadyMessage = stringResource(R.string.speech_download_already)
+    val downloadFailedMessage = stringResource(R.string.speech_download_failed)
+    val downloadUnsupportedMessage = stringResource(R.string.speech_download_unsupported)
+    val downloadNeedsInternetMessage = stringResource(R.string.speech_download_needs_internet)
     LaunchedEffect(Unit) {
         voiceViewModel.prepareOfflineModels()
     }
@@ -130,10 +140,41 @@ fun PomniApp(container: AppContainer) {
     LaunchedEffect(voiceState.hasError, editOpen) {
         if (voiceState.hasError) {
             val code = voiceState.errorCode
+            val offlinePackagesRequired = voiceState.offlinePackagesRequired
             voiceViewModel.consumeError()
             if (!editOpen) {
-                val message = voiceErrorMessages[code] ?: genericVoiceError
-                scope.launch { snackbarHostState.showSnackbar(message) }
+                if (offlinePackagesRequired) {
+                    scope.launch {
+                        var message = offlineVoiceMessage
+                        var actionLabel = downloadPackagesLabel
+                        while (true) {
+                            val result = snackbarHostState.showSnackbar(
+                                message = message,
+                                actionLabel = actionLabel,
+                                duration = SnackbarDuration.Indefinite,
+                            )
+                            if (result != SnackbarResult.ActionPerformed) break
+                            if (!voiceViewModel.isOnline()) {
+                                message = downloadNeedsInternetMessage
+                                actionLabel = downloadPackagesLabel
+                                continue
+                            }
+                            val outcome = voiceViewModel.downloadOfflineModels()
+                            snackbarHostState.showSnackbar(
+                                when (outcome) {
+                                    OfflineDownloadResult.SCHEDULED -> downloadStartedMessage
+                                    OfflineDownloadResult.ALREADY_AVAILABLE -> downloadAlreadyMessage
+                                    OfflineDownloadResult.FAILED -> downloadFailedMessage
+                                    OfflineDownloadResult.UNSUPPORTED -> downloadUnsupportedMessage
+                                },
+                            )
+                            break
+                        }
+                    }
+                } else {
+                    val message = voiceErrorMessages[code] ?: genericVoiceError
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
             }
         }
     }

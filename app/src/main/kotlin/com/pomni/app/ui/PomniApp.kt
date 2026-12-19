@@ -1,0 +1,206 @@
+package com.pomni.app.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pomni.app.AppContainer
+import com.pomni.app.ui.edit.ReminderEditScreen
+import com.pomni.app.ui.edit.ReminderEditViewModel
+import com.pomni.app.ui.list.ReminderListScreen
+import com.pomni.app.ui.list.ReminderListViewModel
+import kotlinx.coroutines.launch
+
+private const val NO_REMINDER_ID = 0L
+private const val PREFS_NAME = "pomni_prefs"
+private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+
+@Composable
+fun PomniApp(container: AppContainer) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editOpen by rememberSaveable { mutableStateOf(false) }
+    var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var editSession by rememberSaveable { mutableLongStateOf(0L) }
+
+    var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExact()) }
+    var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val exactNow = container.scheduler.canScheduleExact()
+                if (!canScheduleExact && exactNow) {
+                    // Право точных будильников только что выдано — перепланируем уже поставленные неточные alarm.
+                    scope.launch { container.reminderRescheduler.rescheduleAll() }
+                }
+                canScheduleExact = exactNow
+                notificationsEnabled = areNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        notificationsEnabled = areNotificationsEnabled(context)
+    }
+
+    val requestNotificationPermissionIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!granted && !prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)) {
+                prefs.edit { putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true) }
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val openExactAlarmSettings: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                "package:${context.packageName}".toUri(),
+            )
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    val openNotificationSettings: () -> Unit = {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        runCatching { context.startActivity(intent) }
+    }
+
+    if (!editOpen) {
+        val listViewModel: ReminderListViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer { ReminderListViewModel(container.repository) }
+            },
+        )
+        val topicsFlow = remember(container) { container.repository.observeTopics() }
+        val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+        ReminderListScreen(
+            viewModel = listViewModel,
+            photoStore = container.photoStore,
+            topics = topics,
+            canScheduleExact = canScheduleExact,
+            notificationsEnabled = notificationsEnabled,
+            onRequestExactAlarmPermission = openExactAlarmSettings,
+            onOpenNotificationSettings = openNotificationSettings,
+            onAddClick = {
+                editReminderId = NO_REMINDER_ID
+                editSession += 1
+                editOpen = true
+            },
+            onReminderClick = { id ->
+                editReminderId = id
+                editSession += 1
+                editOpen = true
+            },
+        )
+    } else {
+        BackHandler { editOpen = false }
+        val session = editSession
+        val reminderId = editReminderId.takeIf { it != NO_REMINDER_ID }
+        key(session) {
+            ReminderEditRoute(
+                container = container,
+                reminderId = reminderId,
+                onDone = { saved ->
+                    editOpen = false
+                    if (saved) requestNotificationPermissionIfNeeded()
+                },
+            )
+        }
+    }
+}
+
+private fun areNotificationsEnabled(context: Context): Boolean =
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+@Composable
+private fun ReminderEditRoute(
+    container: AppContainer,
+    reminderId: Long?,
+    onDone: (Boolean) -> Unit,
+) {
+    val viewModelStoreOwner = remember {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = ViewModelStore()
+        }
+    }
+    DisposableEffect(viewModelStoreOwner) {
+        onDispose { viewModelStoreOwner.viewModelStore.clear() }
+    }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides viewModelStoreOwner) {
+        val editViewModel: ReminderEditViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer { ReminderEditViewModel(container.repository, container.clock) }
+            },
+        )
+        var started by remember { mutableStateOf(false) }
+        LaunchedEffect(reminderId) {
+            editViewModel.start(reminderId)
+            started = true
+        }
+        if (started) {
+            ReminderEditScreen(
+                viewModel = editViewModel,
+                speechToText = container.speechToText,
+                onDone = onDone,
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+    }
+}

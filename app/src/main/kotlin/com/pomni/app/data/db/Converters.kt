@@ -1,0 +1,29 @@
+package com.pomni.app.data.db
+
+import androidx.room.TypeConverter
+import java.time.DayOfWeek
+
+class Converters {
+    @TypeConverter
+    fun urgencyToString(value: Urgency): String = value.name
+
+    @TypeConverter
+    fun stringToUrgency(value: String): Urgency = Urgency.valueOf(value)
+
+    @TypeConverter
+    fun recurrenceToString(value: Recurrence): String = value.name
+
+    @TypeConverter
+    fun stringToRecurrence(value: String): Recurrence = Recurrence.valueOf(value)
+
+    @TypeConverter
+    fun daysToString(value: Set<DayOfWeek>): String = value.joinToString(",") { it.name }
+
+    @TypeConverter
+    fun stringToDays(value: String): Set<DayOfWeek> =
+        if (value.isBlank()) {
+            emptySet()
+        } else {
+            value.split(",").map { DayOfWeek.valueOf(it.trim()) }.toSet()
+        }
+}

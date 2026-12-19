@@ -1,0 +1,68 @@
+package com.pomni.app
+
+import android.app.Application
+import androidx.room.Room
+import com.pomni.app.data.LocalReminderRepository
+import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.PomniDatabase
+import com.pomni.app.notifications.AlarmReminderScheduler
+import com.pomni.app.notifications.ReminderAlarmHandler
+import com.pomni.app.notifications.ReminderNotifier
+import com.pomni.app.notifications.ReminderRescheduler
+import com.pomni.app.notifications.ReminderScheduler
+import com.pomni.app.notifications.SchedulingReminderRepository
+import com.pomni.app.speech.SpeechRecognizerClient
+import com.pomni.app.speech.SpeechToText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.ZoneId
+
+class PomniApplication : Application() {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        container.notifier.ensureChannel()
+        applicationScope.launch {
+            container.localRepository.ensureDefaultTopics()
+            container.photoStore.deleteEmptyPhotos()
+            container.reminderRescheduler.rescheduleAll()
+        }
+    }
+}
+
+class AppContainer(application: Application) {
+    val clock: Clock = Clock.systemDefaultZone()
+    val zone: ZoneId = ZoneId.systemDefault()
+
+    val database: PomniDatabase =
+        Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db").build()
+
+    val photoStore: PhotoStore = PhotoStore(application, clock)
+
+    val scheduler: ReminderScheduler = AlarmReminderScheduler(application)
+
+    val notifier: ReminderNotifier = ReminderNotifier(application)
+
+    val speechToText: SpeechToText = SpeechRecognizerClient(application)
+
+    val localRepository: ReminderRepository =
+        LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)
+
+    /** Репозиторий для UI/приёмников: планирует и отменяет будильники при изменениях. */
+    val repository: ReminderRepository = SchedulingReminderRepository(localRepository, scheduler)
+
+    val reminderAlarmHandler: ReminderAlarmHandler =
+        ReminderAlarmHandler(localRepository, scheduler, notifier, clock, zone)
+
+    val reminderRescheduler: ReminderRescheduler =
+        ReminderRescheduler(localRepository, scheduler, clock, zone)
+}

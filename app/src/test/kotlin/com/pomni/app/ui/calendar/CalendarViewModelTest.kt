@@ -93,6 +93,7 @@ class CalendarViewModelTest {
         advance()
 
         viewModel.selectDay(LocalDate.of(2026, 12, 15))
+        advance()
 
         assertEquals(LocalDate.of(2026, 12, 15), state().selectedDay)
     }
@@ -102,10 +103,12 @@ class CalendarViewModelTest {
         advance()
 
         viewModel.showNextMonth()
+        advance()
         assertEquals(YearMonth.of(2027, 1), state().month)
         assertNull(state().selectedDay)
 
         viewModel.showPreviousMonth()
+        advance()
         assertEquals(YearMonth.of(2026, 12), state().month)
         assertNull(state().selectedDay)
     }
@@ -115,6 +118,7 @@ class CalendarViewModelTest {
         advance()
 
         viewModel.showPreviousMonth()
+        advance()
 
         assertEquals(YearMonth.of(2026, 11), state().month)
         assertNull(state().selectedDay)
@@ -124,8 +128,10 @@ class CalendarViewModelTest {
     fun `month navigation keeps selected day that belongs to new month`() {
         advance()
         viewModel.selectDay(LocalDate.of(2027, 1, 15))
+        advance()
 
         viewModel.showNextMonth()
+        advance()
 
         assertEquals(YearMonth.of(2027, 1), state().month)
         assertEquals(LocalDate.of(2027, 1, 15), state().selectedDay)

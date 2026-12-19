@@ -1,0 +1,206 @@
+package com.pomni.app.ui.edit
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.Urgency
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.DayOfWeek
+
+class ReminderEditViewModel(
+    private val repository: ReminderRepository,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ReminderEditUiState())
+    val uiState: StateFlow<ReminderEditUiState> = _uiState.asStateFlow()
+
+    private var loadedReminder: Reminder? = null
+    private var loadedDueAtUtc: Long? = null
+    private var topicsJob: Job? = null
+
+    fun start(reminderId: Long?) {
+        topicsJob?.cancel()
+        topicsJob = viewModelScope.launch {
+            repository.observeTopics().collect { topics ->
+                _uiState.update { it.copy(topics = topics) }
+            }
+        }
+        if (reminderId == null) {
+            loadedReminder = null
+            loadedDueAtUtc = null
+            _uiState.value = ReminderEditUiState(topics = _uiState.value.topics)
+            return
+        }
+        _uiState.value = ReminderEditUiState(topics = _uiState.value.topics, isLoading = true)
+        viewModelScope.launch {
+            val reminder = repository.getReminder(reminderId)
+            if (reminder == null) {
+                _uiState.update { it.copy(isLoading = false) }
+                return@launch
+            }
+            loadedReminder = reminder
+            loadedDueAtUtc = reminder.dueAtUtc
+            _uiState.update { current ->
+                current.copy(
+                    reminderId = reminder.id,
+                    text = reminder.text,
+                    dueAtUtc = reminder.dueAtUtc,
+                    urgency = reminder.urgency,
+                    recurrence = reminder.recurrence,
+                    repeatDays = reminder.repeatDays,
+                    topicId = reminder.topicId,
+                    requirePhotoConfirmation = reminder.requirePhotoConfirmation,
+                    textError = null,
+                    dueAtError = null,
+                    repeatDaysError = null,
+                    isSaved = false,
+                    isDeleted = false,
+                    isLoading = false,
+                )
+            }
+        }
+    }
+
+    fun onTextChange(value: String) {
+        _uiState.update { it.copy(text = value) }
+    }
+
+    fun onDueAtChange(dueAtUtc: Long) {
+        _uiState.update { it.copy(dueAtUtc = dueAtUtc) }
+    }
+
+    fun onUrgencyChange(urgency: Urgency) {
+        _uiState.update { it.copy(urgency = urgency) }
+    }
+
+    fun onRecurrenceChange(recurrence: Recurrence) {
+        _uiState.update { state ->
+            if (recurrence == Recurrence.CUSTOM_DAYS) {
+                state.copy(recurrence = recurrence)
+            } else {
+                state.copy(
+                    recurrence = recurrence,
+                    repeatDays = emptySet(),
+                    repeatDaysError = null,
+                )
+            }
+        }
+    }
+
+    fun onRepeatDayToggle(day: DayOfWeek) {
+        _uiState.update { state ->
+            val days = if (day in state.repeatDays) state.repeatDays - day else state.repeatDays + day
+            state.copy(repeatDays = days)
+        }
+    }
+
+    fun onTopicSelect(topicId: Long?) {
+        _uiState.update { it.copy(topicId = topicId) }
+    }
+
+    fun onNewTopicNameChange(value: String) {
+        _uiState.update { it.copy(newTopicName = value) }
+    }
+
+    fun onRequirePhotoChange(checked: Boolean) {
+        _uiState.update { it.copy(requirePhotoConfirmation = checked) }
+    }
+
+    fun save() {
+        val state = _uiState.value
+        val trimmedText = state.text.trim()
+        val textError = when {
+            trimmedText.isEmpty() -> FormError.TEXT_EMPTY
+            trimmedText.length > MAX_TEXT_LENGTH -> FormError.TEXT_TOO_LONG
+            else -> null
+        }
+        val now = clock.millis()
+        val dueAt = state.dueAtUtc
+        val dueError = when {
+            dueAt == null -> FormError.DUE_REQUIRED
+            dueAt <= now && (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
+            else -> null
+        }
+        val repeatDaysError = if (state.recurrence == Recurrence.CUSTOM_DAYS && state.repeatDays.isEmpty()) {
+            FormError.REPEAT_DAYS_REQUIRED
+        } else {
+            null
+        }
+        if (textError != null || dueError != null || repeatDaysError != null) {
+            _uiState.update {
+                it.copy(
+                    textError = textError,
+                    dueAtError = dueError,
+                    repeatDaysError = repeatDaysError,
+                    isSaved = false,
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val current = _uiState.value
+            val newTopicName = current.newTopicName.trim()
+            val topicId = if (newTopicName.isNotEmpty()) {
+                repository.getOrCreateTopic(newTopicName)
+            } else {
+                current.topicId
+            }
+            val repeatDaysOverride =
+                if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
+            val due = current.dueAtUtc ?: return@launch
+            val existing = loadedReminder
+            if (existing == null) {
+                repository.createReminder(
+                    text = current.text.trim(),
+                    dueAtUtc = due,
+                    urgency = current.urgency,
+                    topicId = topicId,
+                    recurrence = current.recurrence,
+                    repeatDays = repeatDaysOverride,
+                    requirePhotoConfirmation = current.requirePhotoConfirmation,
+                )
+            } else {
+                repository.updateReminder(
+                    existing.copy(
+                        text = current.text.trim(),
+                        dueAtUtc = due,
+                        urgency = current.urgency,
+                        topicId = topicId,
+                        recurrence = current.recurrence,
+                        repeatDays = repeatDaysOverride,
+                        requirePhotoConfirmation = current.requirePhotoConfirmation,
+                    ),
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    textError = null,
+                    dueAtError = null,
+                    repeatDaysError = null,
+                    isSaved = true,
+                )
+            }
+        }
+    }
+
+    fun delete() {
+        val id = _uiState.value.reminderId ?: return
+        viewModelScope.launch {
+            repository.deleteReminder(id)
+            _uiState.update { it.copy(isDeleted = true) }
+        }
+    }
+
+    companion object {
+        const val MAX_TEXT_LENGTH = 500
+    }
+}

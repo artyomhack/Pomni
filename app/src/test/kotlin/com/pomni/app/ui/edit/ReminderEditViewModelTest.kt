@@ -1,0 +1,415 @@
+package com.pomni.app.ui.edit
+
+import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.Urgency
+import com.pomni.app.testutil.FakeReminderRepository
+import com.pomni.app.testutil.MainDispatcherRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class ReminderEditViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val zone: ZoneId = ZoneId.of("Europe/Moscow")
+    private val nowMillis: Long =
+        LocalDateTime.of(2026, 12, 19, 10, 0).atZone(zone).toInstant().toEpochMilli()
+    private val clock: Clock = Clock.fixed(Instant.ofEpochMilli(nowMillis), zone)
+    private val futureMillis: Long = nowMillis + 3_600_000L
+
+    private lateinit var repository: FakeReminderRepository
+    private lateinit var viewModel: ReminderEditViewModel
+
+    @Before
+    fun setUp() {
+        repository = FakeReminderRepository(clock)
+        viewModel = ReminderEditViewModel(repository, clock)
+    }
+
+    private fun advance() = mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+    private fun state() = viewModel.uiState.value
+
+    private fun startNew() {
+        viewModel.start(null)
+        advance()
+    }
+
+    // --- К1. Создание ---
+
+    @Test
+    fun `save on new reminder stores trimmed text and all form fields`() {
+        startNew()
+        viewModel.onTextChange("  Купить хлеб  ")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onUrgencyChange(Urgency.IMPORTANT)
+        viewModel.onRecurrenceChange(Recurrence.CUSTOM_DAYS)
+        viewModel.onRepeatDayToggle(DayOfWeek.MONDAY)
+        viewModel.onRepeatDayToggle(DayOfWeek.FRIDAY)
+        viewModel.onTopicSelect(5L)
+        viewModel.onRequirePhotoChange(true)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        val call = repository.createCalls.single()
+        assertEquals("Купить хлеб", call.text)
+        assertEquals(futureMillis, call.dueAtUtc)
+        assertEquals(Urgency.IMPORTANT, call.urgency)
+        assertEquals(5L, call.topicId)
+        assertEquals(Recurrence.CUSTOM_DAYS, call.recurrence)
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY), call.repeatDays)
+        assertTrue(call.requirePhotoConfirmation)
+        assertTrue(state().isSaved)
+    }
+
+    // --- К2. Валидация текста ---
+
+    @Test
+    fun `save with blank text shows TEXT_EMPTY and does not save`() {
+        startNew()
+        viewModel.onTextChange("   ")
+        viewModel.onDueAtChange(futureMillis)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.TEXT_EMPTY, state().textError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun `save with text longer than 500 characters shows TEXT_TOO_LONG`() {
+        startNew()
+        viewModel.onTextChange("a".repeat(501))
+        viewModel.onDueAtChange(futureMillis)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.TEXT_TOO_LONG, state().textError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun `save with exactly 500 characters is allowed`() {
+        startNew()
+        val text = "a".repeat(500)
+        viewModel.onTextChange(text)
+        viewModel.onDueAtChange(futureMillis)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertNull(state().textError)
+        assertTrue(state().isSaved)
+        assertEquals(text, repository.createCalls.single().text)
+    }
+
+    // --- К3. Валидация даты ---
+
+    @Test
+    fun `save without due date shows DUE_REQUIRED`() {
+        startNew()
+        viewModel.onTextChange("Купить хлеб")
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.DUE_REQUIRED, state().dueAtError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun `save with due date in the past shows DUE_IN_PAST`() {
+        startNew()
+        viewModel.onTextChange("Купить хлеб")
+        viewModel.onDueAtChange(nowMillis - 1)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.DUE_IN_PAST, state().dueAtError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun `save with due date equal to now is rejected`() {
+        startNew()
+        viewModel.onTextChange("Купить хлеб")
+        viewModel.onDueAtChange(nowMillis)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.DUE_IN_PAST, state().dueAtError)
+        assertFalse(state().isSaved)
+    }
+
+    @Test
+    fun `save with due date in the future is accepted`() {
+        startNew()
+        viewModel.onTextChange("Купить хлеб")
+        viewModel.onDueAtChange(nowMillis + 1)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertNull(state().dueAtError)
+        assertTrue(state().isSaved)
+        assertEquals(1, repository.createCalls.size)
+    }
+
+    @Test
+    fun `editing past due reminder without changing due date is allowed`() {
+        val pastDue = nowMillis - 86_400_000L
+        repository.seed(
+            Reminder(id = 10, text = "Старое", dueAtUtc = pastDue, createdAtUtc = nowMillis - 200_000),
+        )
+        viewModel.start(10)
+        advance()
+        viewModel.onTextChange("Новое")
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertNull(state().dueAtError)
+        assertTrue(state().isSaved)
+        val updated = repository.updateCalls.single()
+        assertEquals(10L, updated.id)
+        assertEquals("Новое", updated.text)
+        assertEquals(pastDue, updated.dueAtUtc)
+    }
+
+    @Test
+    fun `editing past due reminder and moving due date to another past moment is rejected`() {
+        val pastDue = nowMillis - 86_400_000L
+        repository.seed(
+            Reminder(id = 10, text = "Старое", dueAtUtc = pastDue, createdAtUtc = nowMillis - 200_000),
+        )
+        viewModel.start(10)
+        advance()
+        viewModel.onDueAtChange(pastDue - 1_000)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.DUE_IN_PAST, state().dueAtError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.updateCalls.isEmpty())
+    }
+
+    // --- К4. Редактирование ---
+
+    @Test
+    fun `start loads existing reminder fields and topics`() {
+        repository.seedTopics(Topic(1, "Дом", 1), Topic(2, "Работа", 2))
+        repository.seed(
+            Reminder(
+                id = 3,
+                text = "Позвонить",
+                dueAtUtc = futureMillis,
+                urgency = Urgency.URGENT,
+                topicId = 2,
+                recurrence = Recurrence.CUSTOM_DAYS,
+                repeatDays = setOf(DayOfWeek.TUESDAY),
+                requirePhotoConfirmation = true,
+                createdAtUtc = 99,
+            ),
+        )
+
+        viewModel.start(3)
+        advance()
+
+        val s = state()
+        assertEquals(3L, s.reminderId)
+        assertEquals("Позвонить", s.text)
+        assertEquals(futureMillis, s.dueAtUtc)
+        assertEquals(Urgency.URGENT, s.urgency)
+        assertEquals(Recurrence.CUSTOM_DAYS, s.recurrence)
+        assertEquals(setOf(DayOfWeek.TUESDAY), s.repeatDays)
+        assertEquals(2L, s.topicId)
+        assertTrue(s.requirePhotoConfirmation)
+        assertEquals(listOf("Дом", "Работа"), s.topics.map { it.name }.sorted())
+    }
+
+    @Test
+    fun `save on existing reminder updates instead of creating`() {
+        repository.seed(Reminder(id = 4, text = "Старое", dueAtUtc = futureMillis, createdAtUtc = 50))
+        viewModel.start(4)
+        advance()
+        viewModel.onTextChange("Новое")
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertTrue(repository.createCalls.isEmpty())
+        val updated = repository.updateCalls.single()
+        assertEquals(4L, updated.id)
+        assertEquals("Новое", updated.text)
+        assertEquals(50L, updated.createdAtUtc)
+        assertTrue(state().isSaved)
+    }
+
+    // --- К6. Удаление ---
+
+    @Test
+    fun `delete removes existing reminder and sets deleted flag`() {
+        repository.seed(Reminder(id = 6, text = "Удалить", dueAtUtc = futureMillis, createdAtUtc = 1))
+        viewModel.start(6)
+        advance()
+
+        viewModel.delete()
+        advance()
+
+        assertEquals(listOf(6L), repository.deleteCalls)
+        assertTrue(state().isDeleted)
+        assertTrue(repository.currentReminders().isEmpty())
+    }
+
+    @Test
+    fun `delete on a new reminder does nothing`() {
+        startNew()
+
+        viewModel.delete()
+        advance()
+
+        assertTrue(repository.deleteCalls.isEmpty())
+        assertFalse(state().isDeleted)
+    }
+
+    // --- К7. Тематики ---
+
+    @Test
+    fun `onTopicSelect saves selected topic id`() {
+        startNew()
+        viewModel.onTextChange("X")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onTopicSelect(7L)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(7L, repository.createCalls.single().topicId)
+        assertFalse(repository.createCalls.single().requirePhotoConfirmation)
+    }
+
+    @Test
+    fun `new topic name creates topic and assigns it to reminder`() {
+        repository.nextCreatedTopicId = 77L
+        startNew()
+        viewModel.onTextChange("X")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onNewTopicNameChange("  Работа  ")
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(listOf("Работа"), repository.getOrCreateTopicCalls)
+        assertEquals(77L, repository.createCalls.single().topicId)
+    }
+
+    @Test
+    fun `new topic name of spaces only does not create a topic`() {
+        startNew()
+        viewModel.onTextChange("X")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onNewTopicNameChange("   ")
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertTrue(repository.getOrCreateTopicCalls.isEmpty())
+        assertNull(repository.createCalls.single().topicId)
+    }
+
+    // --- К10. Валидация дней повтора ---
+
+    @Test
+    fun `save with CUSTOM_DAYS and no selected days shows REPEAT_DAYS_REQUIRED`() {
+        startNew()
+        viewModel.onTextChange("X")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onRecurrenceChange(Recurrence.CUSTOM_DAYS)
+        advance()
+
+        viewModel.save()
+        advance()
+
+        assertEquals(FormError.REPEAT_DAYS_REQUIRED, state().repeatDaysError)
+        assertFalse(state().isSaved)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun `onRepeatDayToggle adds and removes selected day`() {
+        startNew()
+        viewModel.onRecurrenceChange(Recurrence.CUSTOM_DAYS)
+        advance()
+
+        viewModel.onRepeatDayToggle(DayOfWeek.WEDNESDAY)
+        advance()
+        assertEquals(setOf(DayOfWeek.WEDNESDAY), state().repeatDays)
+
+        viewModel.onRepeatDayToggle(DayOfWeek.WEDNESDAY)
+        advance()
+        assertTrue(state().repeatDays.isEmpty())
+    }
+
+    @Test
+    fun `switching recurrence away from CUSTOM_DAYS clears repeat days and error`() {
+        startNew()
+        viewModel.onTextChange("X")
+        viewModel.onDueAtChange(futureMillis)
+        viewModel.onRecurrenceChange(Recurrence.CUSTOM_DAYS)
+        advance()
+        viewModel.save()
+        advance()
+        assertEquals(FormError.REPEAT_DAYS_REQUIRED, state().repeatDaysError)
+
+        viewModel.onRecurrenceChange(Recurrence.DAILY)
+        advance()
+
+        assertNull(state().repeatDaysError)
+        assertTrue(state().repeatDays.isEmpty())
+
+        viewModel.save()
+        advance()
+
+        assertTrue(state().isSaved)
+        val call = repository.createCalls.single()
+        assertEquals(Recurrence.DAILY, call.recurrence)
+        assertTrue(call.repeatDays.isEmpty())
+    }
+}

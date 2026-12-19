@@ -1,0 +1,53 @@
+package com.pomni.app.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class PhotoStoreTest {
+
+    private lateinit var context: Context
+    private lateinit var store: PhotoStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        store = PhotoStore(context)
+    }
+
+    @Test
+    fun `newPhotoFile creates jpg file under photos directory named by reminder and timestamp`() {
+        val file = store.newPhotoFile(reminderId = 7L, nowUtc = 1_700_000_000_000L)
+        assertEquals("reminder_7_1700000000000.jpg", file.name)
+        assertEquals("photos", file.parentFile?.name)
+        assertEquals(context.filesDir.canonicalPath, file.parentFile?.parentFile?.canonicalPath)
+        assertTrue(file.exists())
+        assertTrue(file.isFile)
+    }
+
+    @Test
+    fun `toRelativePath returns photos prefixed path`() {
+        val file = File(File(context.filesDir, "photos"), "reminder_3_99.jpg")
+        assertEquals("photos/reminder_3_99.jpg", store.toRelativePath(file))
+    }
+
+    @Test
+    fun `fromRelativePath resolves to a file under app files dir`() {
+        val file = store.fromRelativePath("photos/reminder_3_99.jpg")
+        val expected = File(File(context.filesDir, "photos"), "reminder_3_99.jpg")
+        assertEquals(expected.canonicalPath, file.canonicalPath)
+    }
+
+    @Test
+    fun `toRelativePath and fromRelativePath are inverse`() {
+        val file = store.newPhotoFile(reminderId = 5L, nowUtc = 123L)
+        assertEquals(file.canonicalPath, store.fromRelativePath(store.toRelativePath(file)).canonicalPath)
+    }
+}

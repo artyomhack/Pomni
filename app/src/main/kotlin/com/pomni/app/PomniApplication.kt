@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.MIGRATION_1_2
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
@@ -44,7 +45,9 @@ class AppContainer(application: Application) {
     val zone: ZoneId = ZoneId.systemDefault()
 
     val database: PomniDatabase =
-        Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db").build()
+        Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     val photoStore: PhotoStore = PhotoStore(application, clock)
 

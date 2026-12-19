@@ -55,7 +55,14 @@ class LocalReminderRepository(
         if (current.requirePhotoConfirmation && photoPath.isNullOrBlank()) {
             throw PhotoRequiredException("Photo confirmation is required to complete reminder $id")
         }
-        reminderDao.update(current.copy(isCompleted = true, completionPhotoPath = photoPath))
+        reminderDao.update(
+            current.copy(
+                isCompleted = true,
+                completionPhotoPath = photoPath,
+                completedAtUtc = clock.millis(),
+                completionComment = null,
+            ),
+        )
         return true
     }
 
@@ -65,11 +72,23 @@ class LocalReminderRepository(
             return
         }
         val current = reminderDao.getById(id) ?: return
-        reminderDao.update(current.copy(isCompleted = false, completionPhotoPath = null))
+        reminderDao.update(
+            current.copy(
+                isCompleted = false,
+                completionPhotoPath = null,
+                completedAtUtc = null,
+                completionComment = null,
+            ),
+        )
     }
 
     override suspend fun updateCompletionComment(id: Long, comment: String?) {
-        TODO("not implemented")
+        val current = reminderDao.getById(id) ?: return
+        reminderDao.update(
+            current.copy(
+                completionComment = comment?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
     }
 
     override suspend fun deleteReminder(id: Long) {

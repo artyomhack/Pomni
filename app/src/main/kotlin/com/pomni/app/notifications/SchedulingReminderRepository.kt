@@ -67,7 +67,7 @@ class SchedulingReminderRepository(
     }
 
     override suspend fun updateCompletionComment(id: Long, comment: String?) {
-        TODO("not implemented")
+        delegate.updateCompletionComment(id, comment)
     }
 
     override suspend fun deleteReminder(id: Long) {

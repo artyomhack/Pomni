@@ -39,6 +39,8 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         runBlocking { repository.completeReminder(id, photoPath) }
 
     fun updateCompletionComment(id: Long, comment: String?) {
-        TODO("not implemented")
+        viewModelScope.launch {
+            repository.updateCompletionComment(id, comment)
+        }
     }
 }

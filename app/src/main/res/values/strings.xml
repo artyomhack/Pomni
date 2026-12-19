@@ -79,4 +79,25 @@
     <string name="speech_error_language">Язык не поддерживается распознаванием.</string>
     <string name="speech_error_unavailable">Распознавание речи недоступно на устройстве.</string>
     <string name="speech_error_generic">Не удалось распознать речь. Попробуйте ещё раз.</string>
+
+    <!-- Нижняя навигация -->
+    <string name="tab_reminders">Напоминания</string>
+    <string name="tab_calendar">Календарь</string>
+
+    <!-- Календарь-архив -->
+    <string name="calendar_title">Календарь</string>
+    <string name="calendar_empty_all">Пока нет выполненных</string>
+    <string name="calendar_empty_day">В этот день ничего не выполнено</string>
+    <string name="calendar_prev_month">Предыдущий месяц</string>
+    <string name="calendar_next_month">Следующий месяц</string>
+    <string name="calendar_prev_symbol">‹</string>
+    <string name="calendar_next_symbol">›</string>
+
+    <!-- Комментарий к выполнению -->
+    <string name="comment_title">Комментарий</string>
+    <string name="comment_skip">Пропустить</string>
+    <string name="comment_skip_edit">Отмена</string>
+    <string name="comment_save">Сохранить</string>
+    <string name="comment_edit">Редактировать комментарий</string>
+    <string name="comment_edit_action">Комментарий</string>
 </resources>

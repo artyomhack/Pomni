@@ -103,7 +103,12 @@ fun DescriptionEditorDialog(
 
     fun insertAfterActive(newBlock: DescriptionBlock): Long {
         val activeIndex = blocks.indexOfFirst { it.id == activeId }
-        val insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
+        var insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
+        // При переходе на новую строку «проскакиваем» голосовые блоки, чтобы новая
+        // строка появлялась после них, а не разрывала текст перед голосовым.
+        while (insertAt < blocks.size && blocks[insertAt].block is DescriptionBlock.VoiceNote) {
+            insertAt++
+        }
         val editable = EditableBlock(nextId++, newBlock)
         blocks = blocks.toMutableList().also { it.add(insertAt, editable) }
         activeId = editable.id
@@ -517,6 +522,27 @@ fun DescriptionEditorDialog(
                                                         } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
                                                             onEnterFrom(item)
                                                             true
+                                                        } else if (event.key == Key.DirectionDown ||
+                                                            event.key == Key.DirectionUp
+                                                        ) {
+                                                            val currentIndex = blocks.indexOfFirst { it.id == item.id }
+                                                            val isText: (EditableBlock) -> Boolean = {
+                                                                it.block is DescriptionBlock.Paragraph ||
+                                                                    it.block is DescriptionBlock.ChecklistItem
+                                                            }
+                                                            val target = if (event.key == Key.DirectionDown) {
+                                                                blocks.drop(currentIndex + 1).firstOrNull(isText)
+                                                            } else {
+                                                                blocks.subList(0, currentIndex.coerceAtLeast(0))
+                                                                    .lastOrNull(isText)
+                                                            }
+                                                            if (target != null) {
+                                                                activeId = target.id
+                                                                pendingFocusId = target.id
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
                                                         } else if (event.key == Key.Backspace && block.text.isEmpty()) {
                                                             val currentIndex = blocks.indexOfFirst { it.id == item.id }
                                                             val previousText = blocks.subList(0, currentIndex.coerceAtLeast(0))

@@ -63,15 +63,15 @@
     <!-- Уведомления -->
     <string name="notification_channel_reminders">Напоминания</string>
     <string name="notification_action_complete">Выполнено</string>
-    <string name="exact_alarm_warning">Разрешите точные напоминания в настройках, иначе уведомления могут опаздывать</string>
+    <string name="exact_alarm_warning">Отключены — уведомления могут опаздывать</string>
     <string name="exact_alarm_grant">Настройки</string>
-    <string name="notifications_disabled_hint">Разрешите уведомления в настройках, чтобы получать напоминания</string>
+    <string name="notifications_disabled_hint">Разрешите в настройках, чтобы получать напоминания</string>
     <string name="notifications_settings">Настройки</string>
 
     <!-- Голосовой ввод -->
     <string name="mic_content_description">Голосовой ввод</string>
     <string name="microphone_permission_title">Нет доступа к микрофону</string>
-    <string name="microphone_permission_hint">Разрешите его в настройках, чтобы пользоваться голосовым вводом и записью</string>
+    <string name="microphone_permission_hint">Разрешите в настройках для голосового ввода</string>
     <string name="microphone_settings">Настройки</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
@@ -190,7 +190,7 @@
     <string name="description_voice_error">Не удалось записать голосовое (проверьте доступ к микрофону)</string>
     <string name="description_voice_note">Голосовая заметка</string>
     <string name="description_voice_title_hint">Подпись…</string>
-    <string name="exact_alarm_title">Точные напоминания отключены</string>
+    <string name="exact_alarm_title">Точные напоминания</string>
     <string name="notifications_disabled_title">Уведомления выключены</string>
     <string name="calendar_detail_no_comment">Комментария пока нет</string>
     <string name="topic_error_empty_name">Введите название тематики</string>

@@ -150,24 +150,25 @@ class ReminderEditViewModelTest {
         val blocks = listOf(
             com.pomni.app.data.DescriptionBlock.Paragraph("Жирный", bold = true),
             com.pomni.app.data.DescriptionBlock.ChecklistItem("Пункт", checked = true, strike = true),
+            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/a.m4a", 4200L),
+            com.pomni.app.data.DescriptionBlock.Paragraph("Второй"),
+            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/b.m4a", 1500L),
         )
-        viewModel.onDescriptionChange(blocks, "voice_notes/a.m4a", 4200L)
+        viewModel.onDescriptionChange(blocks)
         advance()
         viewModel.save()
         advance()
 
         val call = repository.createCalls.single()
         assertTrue(call.description!!.isNotEmpty())
-        assertEquals("voice_notes/a.m4a", call.descriptionVoicePath)
-        assertEquals(4200L, call.descriptionVoiceDurationMs)
+        assertEquals(null, call.descriptionVoicePath)
+        assertEquals(null, call.descriptionVoiceDurationMs)
 
         val savedId = repository.currentReminders().single().id
         val editing = ReminderEditViewModel(repository, clock)
         editing.start(savedId)
         advance()
         assertEquals(blocks, editing.uiState.value.description)
-        assertEquals("voice_notes/a.m4a", editing.uiState.value.descriptionVoicePath)
-        assertEquals(4200L, editing.uiState.value.descriptionVoiceDurationMs)
     }
 
     @Test

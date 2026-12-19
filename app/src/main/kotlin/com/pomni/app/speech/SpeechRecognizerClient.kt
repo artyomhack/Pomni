@@ -19,6 +19,7 @@ import kotlin.coroutines.resume
 // Android 14 (API 34) introduced automatic language detection and switching for SpeechRecognizer.
 private const val API_LANGUAGE_DETECTION_SWITCH = 34
 private const val MAX_LANGUAGE_SWITCHES = 1
+const val SILENCE_TIMEOUT_MS = 2500L
 
 class SpeechRecognizerClient(private val context: Context) : SpeechToText {
 

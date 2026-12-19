@@ -1,6 +1,7 @@
 package com.pomni.app.speech
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognizerIntent
@@ -25,7 +26,44 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowSpeechRecognizer
+import java.util.concurrent.Executor
+
+/** Shadow, у которого checkRecognitionSupport синхронно бросает UnsupportedOperationException. */
+@Implements(SpeechRecognizer::class)
+class ThrowingCheckSupportShadow : ShadowSpeechRecognizer() {
+    @Implementation
+    override fun checkRecognitionSupport(intent: Intent, executor: Executor, callback: Any) {
+        throw UnsupportedOperationException("checkRecognitionSupport is not supported")
+    }
+}
+
+/** Shadow, записывающий вызовы cancel()/destroy() у SpeechRecognizer. */
+@Implements(SpeechRecognizer::class)
+class RecordingSpeechRecognizerShadow : ShadowSpeechRecognizer() {
+    @Implementation
+    fun cancel() {
+        cancelCount++
+    }
+
+    @Implementation
+    override fun destroy() {
+        destroyCount++
+        super.destroy()
+    }
+
+    companion object {
+        var cancelCount = 0
+        var destroyCount = 0
+
+        fun reset() {
+            cancelCount = 0
+            destroyCount = 0
+        }
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 class SpeechRecognizerClientTest {
@@ -104,7 +142,15 @@ class SpeechRecognizerClientTest {
         putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(*results))
     }
 
-    private fun assertMultiLanguageExtras(intent: android.content.Intent) {
+    private fun assertPreferOfflineAndSilenceExtras(intent: Intent) {
+        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false))
+        assertEquals(
+            SILENCE_TIMEOUT_MS,
+            intent.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, -1L),
+        )
+    }
+
+    private fun assertMultiLanguageExtras(intent: Intent) {
         assertEquals("ru-RU", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         assertEquals(
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
@@ -125,9 +171,10 @@ class SpeechRecognizerClientTest {
             1,
             intent.getIntExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_MAX_SWITCHES, -1),
         )
+        assertPreferOfflineAndSilenceExtras(intent)
     }
 
-    private fun assertNoLanguageDetectionOrSwitchExtras(intent: android.content.Intent) {
+    private fun assertNoLanguageDetectionOrSwitchExtras(intent: Intent) {
         assertFalse(intent.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION))
         assertFalse(intent.hasExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES))
         assertFalse(intent.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH))
@@ -192,6 +239,7 @@ class SpeechRecognizerClientTest {
         val intent = shadow.lastRecognizerIntent
         assertEquals("ru-RU", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         assertNoLanguageDetectionOrSwitchExtras(intent)
+        assertPreferOfflineAndSilenceExtras(intent)
 
         shadow.triggerOnError(SpeechRecognizer.ERROR_NETWORK)
         val outcome = awaitResult(result)
@@ -199,7 +247,9 @@ class SpeechRecognizerClientTest {
     }
 
     @Test
+    @Config(shadows = [RecordingSpeechRecognizerShadow::class])
     fun `cancelling recognize cancels and destroys recognizer`() {
+        RecordingSpeechRecognizerShadow.reset()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val deferred = scope.async { client.recognize(listOf(SpeechLanguage.RU, SpeechLanguage.EN)) }
         awaitUntil {
@@ -216,9 +266,11 @@ class SpeechRecognizerClientTest {
 
         awaitUntil {
             idleMain()
-            shadow.isDestroyed
+            shadow.isDestroyed && RecordingSpeechRecognizerShadow.cancelCount > 0
         }
         assertTrue(shadow.isDestroyed)
+        assertEquals(1, RecordingSpeechRecognizerShadow.cancelCount)
+        assertTrue(RecordingSpeechRecognizerShadow.destroyCount >= 1)
         assertTrue(deferred.isCancelled)
         scope.cancel()
     }
@@ -259,6 +311,7 @@ class SpeechRecognizerClientTest {
             )
             assertFalse("sdk=$sdkInt", intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
             assertNoLanguageDetectionOrSwitchExtras(intent)
+            assertPreferOfflineAndSilenceExtras(intent)
         }
     }
 
@@ -268,6 +321,12 @@ class SpeechRecognizerClientTest {
 
         assertEquals("en-US", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         assertNoLanguageDetectionOrSwitchExtras(intent)
+        assertPreferOfflineAndSilenceExtras(intent)
+    }
+
+    @Test
+    fun `silence timeout constant is 2500 milliseconds`() {
+        assertEquals(2500L, SILENCE_TIMEOUT_MS)
     }
 
     @Test
@@ -305,6 +364,7 @@ class SpeechRecognizerClientTest {
         val downloadIntent = shadow.latestModelDownloadIntent
         assertNotNull(downloadIntent)
         assertEquals("ru-RU", downloadIntent!!.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertPreferOfflineAndSilenceExtras(downloadIntent)
     }
 
     @Test
@@ -316,6 +376,57 @@ class SpeechRecognizerClientTest {
         shadow.triggerSupportError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT)
 
         assertEquals(OfflineModelState.UNSUPPORTED, awaitResult(result))
+    }
+
+    @Test
+    @Config(shadows = [ThrowingCheckSupportShadow::class])
+    fun `ensureOfflineModel returns UNSUPPORTED when check throws UnsupportedOperationException`() {
+        val result = startEnsureOfflineModel(SpeechLanguage.RU)
+
+        val outcome = awaitResult(result)
+
+        assertEquals(OfflineModelState.UNSUPPORTED, outcome)
+        assertTrue(latestShadow().isDestroyed)
+    }
+
+    @Test
+    fun `ensureOfflineModel accepts installed language prefix variants`() {
+        listOf("ru-RU", "ru", "RU", "ru-UA").forEach { installed ->
+            ShadowSpeechRecognizer.reset()
+            val result = startEnsureOfflineModel(SpeechLanguage.RU)
+            val shadow = latestShadow()
+            idleMain()
+
+            shadow.triggerSupportResult(recognitionSupport(listOf(installed)))
+
+            assertEquals("installed=$installed", OfflineModelState.AVAILABLE, awaitResult(result))
+        }
+    }
+
+    @Test
+    fun `ensureOfflineModel accepts short en tag for english`() {
+        val result = startEnsureOfflineModel(SpeechLanguage.EN)
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerSupportResult(recognitionSupport(listOf("en")))
+
+        assertEquals(OfflineModelState.AVAILABLE, awaitResult(result))
+    }
+
+    @Test
+    fun `ensureOfflineModel requests download for non matching language tags`() {
+        listOf("en-US", "rus").forEach { installed ->
+            ShadowSpeechRecognizer.reset()
+            val result = startEnsureOfflineModel(SpeechLanguage.RU)
+            val shadow = latestShadow()
+            idleMain()
+
+            shadow.triggerSupportResult(recognitionSupport(listOf(installed)))
+
+            assertEquals("installed=$installed", OfflineModelState.DOWNLOAD_REQUESTED, awaitResult(result))
+            assertNotNull(shadow.latestModelDownloadIntent)
+        }
     }
 
     @Test

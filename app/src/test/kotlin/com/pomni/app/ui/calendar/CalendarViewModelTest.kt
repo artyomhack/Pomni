@@ -48,6 +48,7 @@ class CalendarViewModelTest {
         assertEquals(YearMonth.of(2030, 7), initial.month)
         assertEquals(LocalDate.of(2030, 7, 16), initial.selectedDay)
         assertTrue(initial.completedByDay.isEmpty())
+        assertTrue(initial.activeByDay.isEmpty())
 
         advance()
 
@@ -78,6 +79,26 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun `active reminders are grouped by local due day in the view model zone`() {
+        repository.seed(
+            // 2030-07-15T23:30Z = 02:30 16.07 в Москве (в UTC это ещё 15.07)
+            Reminder(id = 1, text = "A", dueAtUtc = epoch("2030-07-15T23:30:00Z"), isCompleted = false, createdAtUtc = 1),
+            Reminder(id = 2, text = "B", dueAtUtc = epoch("2030-07-18T09:00:00Z"), isCompleted = false, createdAtUtc = 1),
+            Reminder(id = 3, text = "C", dueAtUtc = epoch("2030-07-16T09:00:00Z"), isCompleted = true, createdAtUtc = 1, completedAtUtc = epoch("2030-07-16T10:00:00Z")),
+        )
+        advance()
+
+        val grouped = state().activeByDay.mapValues { entry -> entry.value.map { it.id } }
+        assertEquals(
+            mapOf(
+                LocalDate.of(2030, 7, 16) to listOf(1L),
+                LocalDate.of(2030, 7, 18) to listOf(2L),
+            ),
+            grouped,
+        )
+    }
+
+    @Test
     fun `completedByDay reacts to repository changes`() {
         advance()
         assertTrue(state().completedByDay.isEmpty())
@@ -94,6 +115,22 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun `activeByDay reacts to repository changes`() {
+        advance()
+        assertTrue(state().activeByDay.isEmpty())
+
+        repository.seed(
+            Reminder(id = 1, text = "A", dueAtUtc = epoch("2030-07-17T08:00:00Z"), isCompleted = false, createdAtUtc = 1),
+        )
+        advance()
+
+        assertEquals(
+            mapOf(LocalDate.of(2030, 7, 17) to listOf(1L)),
+            state().activeByDay.mapValues { entry -> entry.value.map { it.id } },
+        )
+    }
+
+    @Test
     fun `selectDay changes selected day`() {
         advance()
 
@@ -104,29 +141,38 @@ class CalendarViewModelTest {
     }
 
     @Test
-    fun `showNextMonth moves to next month and resets selected day outside month`() {
+    fun `showNextMonth selects first day when selected and today are outside`() {
         advance()
 
         viewModel.showNextMonth()
         advance()
         assertEquals(YearMonth.of(2030, 8), state().month)
-        assertNull(state().selectedDay)
-
-        viewModel.showPreviousMonth()
-        advance()
-        assertEquals(YearMonth.of(2030, 7), state().month)
-        assertNull(state().selectedDay)
+        assertEquals(LocalDate.of(2030, 8, 1), state().selectedDay)
     }
 
     @Test
-    fun `showPreviousMonth moves to previous month and resets selected day`() {
+    fun `showPreviousMonth selects first day when selected and today are outside`() {
         advance()
 
         viewModel.showPreviousMonth()
         advance()
 
         assertEquals(YearMonth.of(2030, 6), state().month)
-        assertNull(state().selectedDay)
+        assertEquals(LocalDate.of(2030, 6, 1), state().selectedDay)
+    }
+
+    @Test
+    fun `month navigation selects today when it belongs to new month`() {
+        advance()
+        viewModel.showNextMonth()
+        advance()
+        assertEquals(LocalDate.of(2030, 8, 1), state().selectedDay)
+
+        viewModel.showPreviousMonth()
+        advance()
+
+        assertEquals(YearMonth.of(2030, 7), state().month)
+        assertEquals(LocalDate.of(2030, 7, 16), state().selectedDay)
     }
 
     @Test
@@ -153,6 +199,22 @@ class CalendarViewModelTest {
 
         assertEquals(YearMonth.of(2030, 6), state().month)
         assertEquals(LocalDate.of(2030, 6, 15), state().selectedDay)
+    }
+
+    @Test
+    fun `month navigation keeps cursor across year boundary`() {
+        advance()
+        repeat(6) {
+            viewModel.showNextMonth()
+            advance()
+        }
+        assertEquals(YearMonth.of(2031, 1), state().month)
+        assertEquals(LocalDate.of(2031, 1, 1), state().selectedDay)
+
+        viewModel.showPreviousMonth()
+        advance()
+        assertEquals(YearMonth.of(2030, 12), state().month)
+        assertEquals(LocalDate.of(2030, 12, 1), state().selectedDay)
     }
 
     @Test

@@ -193,4 +193,94 @@ class CalendarDataTest {
             assertEquals(42, monthGrid(YearMonth.of(2027, month)).size)
         }
     }
+
+    // --- groupActiveByDay ---
+
+    @Test
+    fun `groupActiveByDay groups active reminders by local due date in zone`() {
+        val late = reminder(1, dueAtUtc = epoch("2030-07-15T23:30:00Z"), isCompleted = false)
+        val nextDay = reminder(2, dueAtUtc = epoch("2030-07-16T18:00:00Z"), isCompleted = false)
+        val earlier = reminder(3, dueAtUtc = epoch("2030-07-14T09:00:00Z"), isCompleted = false)
+
+        assertEquals(
+            mapOf(
+                LocalDate.of(2030, 7, 14) to listOf(3L),
+                LocalDate.of(2030, 7, 16) to listOf(1L, 2L),
+            ),
+            groupActiveByDay(listOf(nextDay, late, earlier), moscow)
+                .mapValues { entry -> entry.value.map { it.id } },
+        )
+        assertEquals(
+            mapOf(
+                LocalDate.of(2030, 7, 14) to listOf(3L),
+                LocalDate.of(2030, 7, 15) to listOf(1L),
+                LocalDate.of(2030, 7, 16) to listOf(2L),
+            ),
+            groupActiveByDay(listOf(nextDay, late, earlier), utc)
+                .mapValues { entry -> entry.value.map { it.id } },
+        )
+    }
+
+    @Test
+    fun `groupActiveByDay ignores completed reminders`() {
+        val active = reminder(1, dueAtUtc = epoch("2030-07-16T09:00:00Z"), isCompleted = false)
+        val done = reminder(
+            2,
+            dueAtUtc = epoch("2030-07-16T10:00:00Z"),
+            isCompleted = true,
+            completedAtUtc = epoch("2030-07-16T11:00:00Z"),
+        )
+
+        val result = groupActiveByDay(listOf(active, done), utc)
+
+        assertEquals(
+            mapOf(LocalDate.of(2030, 7, 16) to listOf(1L)),
+            result.mapValues { entry -> entry.value.map { it.id } },
+        )
+    }
+
+    @Test
+    fun `groupActiveByDay sorts by dueAtUtc and breaks ties by id`() {
+        val later = epoch("2030-07-16T10:00:00Z")
+        val earlier = epoch("2030-07-16T09:00:00Z")
+
+        val result = groupActiveByDay(
+            listOf(
+                reminder(5, dueAtUtc = later, isCompleted = false),
+                reminder(2, dueAtUtc = later, isCompleted = false),
+                reminder(9, dueAtUtc = earlier, isCompleted = false),
+            ),
+            utc,
+        )
+
+        assertEquals(listOf(9L, 2L, 5L), result[LocalDate.of(2030, 7, 16)]!!.map { it.id })
+    }
+
+    @Test
+    fun `groupActiveByDay groups by dueAtUtc even when completedAtUtc is set`() {
+        val active = reminder(
+            1,
+            dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+            isCompleted = false,
+            completedAtUtc = epoch("2030-07-18T09:00:00Z"),
+        )
+
+        val result = groupActiveByDay(listOf(active), utc)
+
+        assertEquals(setOf(LocalDate.of(2030, 7, 16)), result.keys)
+    }
+
+    @Test
+    fun `groupActiveByDay omits days without active reminders and handles empty list`() {
+        val active = reminder(1, dueAtUtc = epoch("2030-07-16T09:00:00Z"), isCompleted = false)
+        val done = reminder(
+            2,
+            dueAtUtc = epoch("2030-07-20T09:00:00Z"),
+            isCompleted = true,
+            completedAtUtc = epoch("2030-07-20T10:00:00Z"),
+        )
+
+        assertEquals(setOf(LocalDate.of(2030, 7, 16)), groupActiveByDay(listOf(active, done), utc).keys)
+        assertTrue(groupActiveByDay(emptyList(), utc).isEmpty())
+    }
 }

@@ -22,6 +22,7 @@ data class CalendarUiState(
     val today: LocalDate,
     val selectedDay: LocalDate?,
     val completedByDay: Map<LocalDate, List<Reminder>> = emptyMap(),
+    val activeByDay: Map<LocalDate, List<Reminder>> = emptyMap(),
 )
 
 class CalendarViewModel(

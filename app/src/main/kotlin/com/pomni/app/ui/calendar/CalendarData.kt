@@ -18,6 +18,10 @@ fun groupByDay(completed: List<Reminder>, zone: ZoneId): Map<LocalDate, List<Rem
         .sortedWith(compareBy<Reminder> { completionTime(it) }.thenBy { it.id })
         .groupBy { Instant.ofEpochMilli(completionTime(it)).atZone(zone).toLocalDate() }
 
+fun groupActiveByDay(active: List<Reminder>, zone: ZoneId): Map<LocalDate, List<Reminder>> {
+    TODO("not implemented")
+}
+
 fun monthGrid(month: YearMonth): List<LocalDate?> {
     val firstDay = month.atDay(1)
     val gridStart = firstDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

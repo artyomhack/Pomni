@@ -502,7 +502,13 @@ fun ReminderListScreen(
                 ) {
                     FilterChip(
                         selected = state.filter.selectedDay == null,
-                        onClick = viewModel::clearDayFilter,
+                        onClick = {
+                            if (state.filter.selectedDay == null) {
+                                viewModel.toggleDay(today)
+                            } else {
+                                viewModel.clearDayFilter()
+                            }
+                        },
                         label = { Text(stringResource(R.string.filters_all_days)) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,

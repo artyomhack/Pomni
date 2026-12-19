@@ -25,6 +25,7 @@ sealed interface DescriptionBlock {
     data class VoiceNote(
         val relativePath: String,
         val durationMs: Long,
+        val title: String = "",
     ) : DescriptionBlock {
         override val text: String = ""
         override val bold: Boolean = false
@@ -38,10 +39,9 @@ object DescriptionCodec {
         val lines = blocks.mapNotNull { block ->
             when (block) {
                 is DescriptionBlock.VoiceNote -> {
-                    val encodedPath = Base64.getEncoder().encodeToString(
-                        block.relativePath.toByteArray(StandardCharsets.UTF_8),
-                    )
-                    "V|${block.durationMs}|$encodedPath"
+                    val encodedPath = encodeText(block.relativePath)
+                    val encodedTitle = encodeText(block.title)
+                    "V|${block.durationMs}|$encodedPath|$encodedTitle"
                 }
                 is DescriptionBlock.Paragraph -> {
                     if (block.text.isBlank()) return@mapNotNull null
@@ -90,6 +90,7 @@ object DescriptionCodec {
                         DescriptionBlock.VoiceNote(
                             relativePath = decodeText(parts[2]),
                             durationMs = parts[1].toLongOrNull() ?: return@mapNotNull null,
+                            title = if (parts.size >= 4) decodeText(parts[3]) else "",
                         )
                     } else {
                         null

@@ -14,7 +14,7 @@ class DescriptionCodecTest {
             DescriptionBlock.ChecklistItem("Купить хлеб", checked = true),
             DescriptionBlock.ChecklistItem("Позвонить", checked = false, bold = true),
             DescriptionBlock.ChecklistItem("", checked = false),
-            DescriptionBlock.VoiceNote("voice_notes/first.m4a", 1200L),
+            DescriptionBlock.VoiceNote("voice_notes/first.m4a", 1200L, "План на день"),
             DescriptionBlock.Paragraph("После голосового"),
             DescriptionBlock.VoiceNote("voice_notes/second.m4a", 65500L),
         )
@@ -40,5 +40,9 @@ class DescriptionCodecTest {
         assertEquals(emptyList<DescriptionBlock>(), DescriptionCodec.decode("P|0|0|@@@"))
         assertEquals(emptyList<DescriptionBlock>(), DescriptionCodec.decode("V|bad|@@@"))
         assertEquals(emptyList<DescriptionBlock>(), DescriptionCodec.decode("V|100"))
+        assertEquals(
+            listOf(DescriptionBlock.VoiceNote("voice_notes/old.m4a", 500L, "")),
+            DescriptionCodec.decode("V|500|" + java.util.Base64.getEncoder().encodeToString("voice_notes/old.m4a".toByteArray())),
+        )
     }
 }

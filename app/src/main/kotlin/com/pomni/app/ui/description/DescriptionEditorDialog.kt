@@ -346,12 +346,50 @@ fun DescriptionEditorDialog(
                                                 .testTag("description_voice_block_${item.id}"),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            VoiceNotePlayer(
-                                                relativePath = block.relativePath,
-                                                durationMs = block.durationMs,
-                                                voiceNoteStore = voiceStore,
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                VoiceNotePlayer(
+                                                    relativePath = block.relativePath,
+                                                    durationMs = block.durationMs,
+                                                    voiceNoteStore = voiceStore,
+                                                    title = block.title,
+                                                )
+                                                BasicTextField(
+                                                    value = block.title,
+                                                    onValueChange = { newTitle ->
+                                                        blocks = blocks.map {
+                                                            if (it.id == item.id && it.block is DescriptionBlock.VoiceNote) {
+                                                                it.copy(
+                                                                    block = (it.block as DescriptionBlock.VoiceNote).copy(
+                                                                        title = newTitle.replace('\n', ' '),
+                                                                    ),
+                                                                )
+                                                            } else {
+                                                                it
+                                                            }
+                                                        }
+                                                    },
+                                                    singleLine = true,
+                                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    ),
+                                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                    decorationBox = { inner ->
+                                                        if (block.title.isEmpty()) {
+                                                            Text(
+                                                                text = stringResource(R.string.description_voice_title_hint),
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                        inner()
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .onFocusChanged { if (it.isFocused) activeId = item.id }
+                                                        .padding(vertical = 4.dp)
+                                                        .testTag("description_voice_title_${item.id}"),
+                                                )
+                                            }
                                             TextButton(
                                                 onClick = {
                                                     blocks = blocks.filterNot { it.id == item.id }

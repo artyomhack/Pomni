@@ -150,7 +150,7 @@ class ReminderEditViewModelTest {
         val blocks = listOf(
             com.pomni.app.data.DescriptionBlock.Paragraph("Жирный", bold = true),
             com.pomni.app.data.DescriptionBlock.ChecklistItem("Пункт", checked = true, strike = true),
-            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/a.m4a", 4200L),
+            com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/a.m4a", 4200L, "Подпись"),
             com.pomni.app.data.DescriptionBlock.Paragraph("Второй"),
             com.pomni.app.data.DescriptionBlock.VoiceNote("voice_notes/b.m4a", 1500L),
         )

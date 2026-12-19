@@ -74,6 +74,7 @@ fun DescriptionContent(
                         relativePath = block.relativePath,
                         durationMs = block.durationMs,
                         voiceNoteStore = voiceNoteStore,
+                        title = block.title,
                     )
                 }
             }
@@ -87,6 +88,7 @@ fun VoiceNotePlayer(
     durationMs: Long?,
     voiceNoteStore: VoiceNoteStore,
     modifier: Modifier = Modifier,
+    title: String = "",
 ) {
     if (relativePath.isNullOrBlank()) return
     var isPlaying by remember(relativePath) { mutableStateOf(false) }
@@ -113,6 +115,13 @@ fun VoiceNotePlayer(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
+        if (title.isNotBlank()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         Text(
             text = formatVoiceDuration(durationMs),
             style = MaterialTheme.typography.labelMedium,

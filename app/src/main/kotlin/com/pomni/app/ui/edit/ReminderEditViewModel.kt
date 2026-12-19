@@ -117,7 +117,16 @@ class ReminderEditViewModel(
     }
 
     fun onTranscribedText(text: String) {
-        TODO()
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { state ->
+            val newText = if (state.text.isBlank()) {
+                trimmed
+            } else {
+                state.text.trimEnd() + " " + trimmed
+            }
+            state.copy(text = newText, textError = null)
+        }
     }
 
     fun save() {

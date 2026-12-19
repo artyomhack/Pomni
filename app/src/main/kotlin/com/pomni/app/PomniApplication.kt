@@ -12,6 +12,8 @@ import com.pomni.app.notifications.ReminderNotifier
 import com.pomni.app.notifications.ReminderRescheduler
 import com.pomni.app.notifications.ReminderScheduler
 import com.pomni.app.notifications.SchedulingReminderRepository
+import com.pomni.app.speech.SpeechRecognizerClient
+import com.pomni.app.speech.SpeechToText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,11 +46,13 @@ class AppContainer(application: Application) {
     val database: PomniDatabase =
         Room.databaseBuilder(application, PomniDatabase::class.java, "pomni.db").build()
 
-    val photoStore: PhotoStore = PhotoStore(application)
+    val photoStore: PhotoStore = PhotoStore(application, clock)
 
     val scheduler: ReminderScheduler = AlarmReminderScheduler(application)
 
     val notifier: ReminderNotifier = ReminderNotifier(application)
+
+    val speechToText: SpeechToText = SpeechRecognizerClient(application)
 
     val localRepository: ReminderRepository =
         LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)

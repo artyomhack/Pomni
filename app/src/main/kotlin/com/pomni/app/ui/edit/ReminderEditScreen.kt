@@ -1,11 +1,18 @@
 package com.pomni.app.ui.edit
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,10 +28,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -36,16 +47,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.speech.SpeechLanguage
+import com.pomni.app.speech.SpeechRecognitionException
+import com.pomni.app.speech.SpeechToText
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
 import com.pomni.app.ui.recurrenceLabelRes
@@ -56,11 +75,13 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReminderEditScreen(
     viewModel: ReminderEditViewModel,
+    speechToText: SpeechToText,
     onDone: (saved: Boolean) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,12 +111,74 @@ fun ReminderEditScreen(
         }
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var language by rememberSaveable { mutableStateOf(SpeechLanguage.RU) }
+    var isRecognizing by remember { mutableStateOf(false) }
+
+    val launchRecognition: () -> Unit = {
+        if (!isRecognizing) {
+            isRecognizing = true
+            scope.launch {
+                try {
+                    runCatching { speechToText.ensureOfflineModel(language) }
+                    speechToText.recognize(language)
+                        .onSuccess { text -> viewModel.onTranscribedText(text) }
+                        .onFailure { error ->
+                            val message = context.getString(
+                                speechErrorRes((error as? SpeechRecognitionException)?.code),
+                            )
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        }
+                } finally {
+                    isRecognizing = false
+                }
+            }
+        }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchRecognition()
+    }
+
+    val onMicClick: () -> Unit = {
+        if (!isRecognizing) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                launchRecognition()
+            } else {
+                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    val selectLanguage: (SpeechLanguage) -> Unit = { newLanguage ->
+        if (language != newLanguage) {
+            language = newLanguage
+            scope.launch {
+                runCatching { speechToText.ensureOfflineModel(newLanguage) }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        // Заранее запрашиваем офлайн-пакет языка по умолчанию (RU).
+        runCatching { speechToText.ensureOfflineModel(SpeechLanguage.RU) }
+    }
+
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingDateMillis by remember { mutableStateOf<Long?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -128,6 +211,43 @@ fun ReminderEditScreen(
                     .fillMaxWidth()
                     .testTag("reminder_text_field"),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.testTag("language_selector"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SpeechLanguage.values().forEach { option ->
+                        FilterChip(
+                            selected = language == option,
+                            onClick = { selectLanguage(option) },
+                            label = { Text(stringResource(languageLabelRes(option))) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (isRecognizing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("mic_progress"),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                IconButton(
+                    onClick = onMicClick,
+                    modifier = Modifier.testTag("mic_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_mic),
+                        contentDescription = stringResource(R.string.mic_content_description),
+                    )
+                }
+            }
 
             val dueLabel = state.dueAtUtc?.let { formatDueAt(it) }
                 ?: stringResource(R.string.due_field_placeholder)
@@ -385,6 +505,22 @@ fun ReminderEditScreen(
             },
         )
     }
+}
+
+private fun languageLabelRes(language: SpeechLanguage): Int = when (language) {
+    SpeechLanguage.RU -> R.string.language_ru
+    SpeechLanguage.EN -> R.string.language_en
+}
+
+private fun speechErrorRes(code: Int?): Int = when (code) {
+    SpeechRecognizer.ERROR_NO_MATCH -> R.string.speech_error_no_match
+    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.speech_error_timeout
+    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> R.string.speech_error_network
+    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.speech_error_permission
+    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+        R.string.speech_error_language
+    SpeechRecognizer.ERROR_CLIENT -> R.string.speech_error_unavailable
+    else -> R.string.speech_error_generic
 }
 
 private fun errorRes(error: FormError): Int = when (error) {

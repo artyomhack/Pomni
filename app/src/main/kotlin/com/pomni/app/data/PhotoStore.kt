@@ -2,8 +2,12 @@ package com.pomni.app.data
 
 import android.content.Context
 import java.io.File
+import java.time.Clock
 
-class PhotoStore(private val context: Context) {
+class PhotoStore(
+    private val context: Context,
+    private val clock: Clock = Clock.systemDefaultZone(),
+) {
     fun newPhotoFile(reminderId: Long, nowUtc: Long): File {
         val photosDir = File(context.filesDir, PHOTOS_DIR)
         if (!photosDir.exists()) {
@@ -25,7 +29,7 @@ class PhotoStore(private val context: Context) {
      * Свежие пустые файлы не трогает — это может быть файл ожидающей съёмки.
      */
     fun deleteEmptyPhotos() {
-        val cutoff = System.currentTimeMillis() - EMPTY_PHOTO_MIN_AGE_MS
+        val cutoff = clock.millis() - EMPTY_PHOTO_MIN_AGE_MS
         File(context.filesDir, PHOTOS_DIR)
             .listFiles()
             ?.filter { it.isFile && it.length() == 0L && it.lastModified() < cutoff }

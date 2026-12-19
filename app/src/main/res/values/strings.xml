@@ -62,4 +62,16 @@
     <string name="exact_alarm_grant">Разрешить</string>
     <string name="notifications_disabled_hint">Уведомления отключены — напоминания не придут</string>
     <string name="notifications_settings">Настроить</string>
+
+    <!-- Голосовой ввод -->
+    <string name="mic_content_description">Голосовой ввод</string>
+    <string name="language_ru">RU</string>
+    <string name="language_en">EN</string>
+    <string name="speech_error_no_match">Речь не распознана. Попробуйте ещё раз.</string>
+    <string name="speech_error_timeout">Не удалось услышать речь. Попробуйте ещё раз.</string>
+    <string name="speech_error_network">Нужен интернет для распознавания речи.</string>
+    <string name="speech_error_permission">Нет доступа к микрофону.</string>
+    <string name="speech_error_language">Язык не поддерживается распознаванием.</string>
+    <string name="speech_error_unavailable">Распознавание речи недоступно на устройстве.</string>
+    <string name="speech_error_generic">Не удалось распознать речь. Попробуйте ещё раз.</string>
 </resources>

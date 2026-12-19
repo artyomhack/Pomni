@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import com.pomni.app.ui.edit.ReminderEditScreen
 import com.pomni.app.ui.edit.ReminderEditViewModel
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
+import kotlinx.coroutines.launch
 
 private const val NO_REMINDER_ID = 0L
 private const val PREFS_NAME = "pomni_prefs"
@@ -53,6 +55,7 @@ private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_a
 @Composable
 fun PomniApp(container: AppContainer) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var editOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
@@ -64,7 +67,12 @@ fun PomniApp(container: AppContainer) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                canScheduleExact = container.scheduler.canScheduleExact()
+                val exactNow = container.scheduler.canScheduleExact()
+                if (!canScheduleExact && exactNow) {
+                    // Право точных будильников только что выдано — перепланируем уже поставленные неточные alarm.
+                    scope.launch { container.reminderRescheduler.rescheduleAll() }
+                }
+                canScheduleExact = exactNow
                 notificationsEnabled = areNotificationsEnabled(context)
             }
         }
@@ -183,6 +191,7 @@ private fun ReminderEditRoute(
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
+                speechToText = container.speechToText,
                 onDone = onDone,
             )
         } else {

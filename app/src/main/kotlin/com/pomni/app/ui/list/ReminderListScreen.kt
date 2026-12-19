@@ -65,6 +65,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
@@ -72,6 +73,7 @@ import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
+import com.pomni.app.ui.TopicChip
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
 import com.pomni.app.ui.theme.UrgencyColors
@@ -87,6 +89,7 @@ fun ReminderListScreen(
     viewModel: ReminderListViewModel,
     voiceViewModel: VoiceInputViewModel,
     photoStore: PhotoStore,
+    iconStore: TopicIconStorage,
     topics: List<Topic>,
     canScheduleExact: Boolean,
     notificationsEnabled: Boolean,
@@ -101,7 +104,7 @@ fun ReminderListScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val topicNames = remember(topics) { topics.associate { it.id to it.name } }
+    val topicById = remember(topics) { topics.associateBy { it.id } }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -344,7 +347,8 @@ fun ReminderListScreen(
                     items(state.active, key = { "active-${it.id}" }) { reminder ->
                         ReminderListItem(
                             reminder = reminder,
-                            topicName = reminder.topicId?.let { topicNames[it] },
+                            topic = reminder.topicId?.let { topicById[it] },
+                            iconStore = iconStore,
                             busy = reminder.id == photoBusyReminderId,
                             onCompleteClick = { onCompleteClick(reminder) },
                             onClick = { onReminderClick(reminder.id) },
@@ -361,7 +365,8 @@ fun ReminderListScreen(
                         items(state.completed, key = { "completed-${it.id}" }) { reminder ->
                             ReminderListItem(
                                 reminder = reminder,
-                                topicName = reminder.topicId?.let { topicNames[it] },
+                                topic = reminder.topicId?.let { topicById[it] },
+                                iconStore = iconStore,
                                 busy = reminder.id == photoBusyReminderId,
                                 onCompleteClick = { onCompleteClick(reminder) },
                                 onClick = { onReminderClick(reminder.id) },
@@ -465,16 +470,14 @@ private fun DateStripDay(day: LocalDate, isToday: Boolean, activeCount: Int) {
 @Composable
 private fun ReminderListItem(
     reminder: Reminder,
-    topicName: String?,
+    topic: Topic?,
+    iconStore: TopicIconStorage,
     busy: Boolean,
     onCompleteClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     val overdue = !reminder.isCompleted && reminder.dueAtUtc < System.currentTimeMillis()
-    val meta = buildList {
-        add(formatDueAt(reminder.dueAtUtc))
-        if (topicName != null) add(topicName)
-    }.joinToString(" · ")
+    val meta = formatDueAt(reminder.dueAtUtc)
 
     Card(
         modifier = Modifier
@@ -533,6 +536,9 @@ private fun ReminderListItem(
                         containerColor = UrgencyColors.container(reminder.urgency),
                         contentColor = UrgencyColors.content(reminder.urgency),
                     )
+                    if (topic != null) {
+                        TopicChip(topic = topic, iconStore = iconStore)
+                    }
                     if (reminder.isCompleted) {
                         StatusPill(
                             label = stringResource(R.string.status_completed),

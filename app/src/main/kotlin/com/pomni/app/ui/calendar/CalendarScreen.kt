@@ -49,10 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
+import com.pomni.app.ui.TopicChip
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
@@ -72,6 +74,7 @@ private const val THUMBNAIL_MAX_SIDE_PX = 128
 fun CalendarScreen(
     viewModel: CalendarViewModel,
     photoStore: PhotoStore,
+    iconStore: TopicIconStorage,
     topics: List<Topic>,
     bottomBar: @Composable () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
@@ -80,7 +83,7 @@ fun CalendarScreen(
     val dayFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
-    val topicNames = remember(topics) { topics.associate { it.id to it.name } }
+    val topicById = remember(topics) { topics.associateBy { it.id } }
     var editingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
 
     Scaffold(
@@ -281,7 +284,8 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topicName = reminder.topicId?.let { topicNames[it] },
+                                topic = reminder.topicId?.let { topicById[it] },
+                                iconStore = iconStore,
                             )
                         }
                     }
@@ -296,7 +300,8 @@ fun CalendarScreen(
                                 reminder = reminder,
                                 zone = zone,
                                 timeFormatter = timeFormatter,
-                                topicName = reminder.topicId?.let { topicNames[it] },
+                                topic = reminder.topicId?.let { topicById[it] },
+                                iconStore = iconStore,
                                 photoStore = photoStore,
                                 onEditComment = { editingCommentReminderId = reminder.id },
                             )
@@ -335,7 +340,8 @@ private fun PlannedCalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topicName: String?,
+    topic: Topic?,
+    iconStore: TopicIconStorage,
 ) {
     val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
     val timeText = Instant.ofEpochMilli(reminder.dueAtUtc).atZone(zone).format(timeFormatter)
@@ -381,8 +387,8 @@ private fun PlannedCalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topicName != null) {
-                    StatusPill(text = topicName, emphasized = false)
+                if (topic != null) {
+                    TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
         }
@@ -394,7 +400,8 @@ private fun CalendarItem(
     reminder: Reminder,
     zone: ZoneId,
     timeFormatter: DateTimeFormatter,
-    topicName: String?,
+    topic: Topic?,
+    iconStore: TopicIconStorage,
     photoStore: PhotoStore,
     onEditComment: () -> Unit,
 ) {
@@ -444,8 +451,8 @@ private fun CalendarItem(
                     containerColor = UrgencyColors.container(reminder.urgency),
                     contentColor = UrgencyColors.content(reminder.urgency),
                 )
-                if (topicName != null) {
-                    StatusPill(text = topicName, emphasized = false)
+                if (topic != null) {
+                    TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
             if (!photoPath.isNullOrBlank()) {

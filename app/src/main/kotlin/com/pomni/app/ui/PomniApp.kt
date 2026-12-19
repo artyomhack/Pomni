@@ -260,6 +260,7 @@ fun PomniApp(container: AppContainer) {
                     viewModel = listViewModel,
                     voiceViewModel = voiceViewModel,
                     photoStore = container.photoStore,
+                    iconStore = container.topicIconStore,
                     topics = topics,
                     canScheduleExact = canScheduleExact,
                     notificationsEnabled = notificationsEnabled,
@@ -292,6 +293,7 @@ fun PomniApp(container: AppContainer) {
                 CalendarScreen(
                     viewModel = calendarViewModel,
                     photoStore = container.photoStore,
+                    iconStore = container.topicIconStore,
                     topics = topics,
                     bottomBar = bottomNav,
                     zone = container.zone,

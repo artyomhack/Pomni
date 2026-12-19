@@ -71,6 +71,7 @@ import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.TopicAvatar
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.theme.UrgencyColors
+import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.Clock
@@ -361,44 +362,85 @@ fun ReminderEditScreen(
 
                 Text(text = stringResource(R.string.topic_title), style = MaterialTheme.typography.titleSmall)
                 val selectedTopic = state.topics.firstOrNull { it.id == state.topicId }
-                Box {
-                    var expanded by remember { mutableStateOf(false) }
-                    FormFieldButton(
-                        text = selectedTopic?.name ?: stringResource(R.string.topic_none),
-                        onClick = { expanded = true },
-                        modifier = Modifier.testTag("topic_selector"),
-                    )
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.topic_none)) },
-                            onClick = {
-                                viewModel.onTopicSelect(null)
-                                expanded = false
-                            },
-                        )
-                        state.topics.forEach { topic ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        TopicAvatar(
-                                            iconKey = topic.iconKey,
-                                            colorKey = topic.colorKey,
-                                            customIconPath = topic.customIconPath,
-                                            iconStore = iconStore,
-                                            size = 24.dp,
-                                        )
-                                        Text(topic.name)
-                                    }
-                                },
-                                onClick = {
-                                    viewModel.onTopicSelect(topic.id)
-                                    expanded = false
-                                },
-                                modifier = Modifier.testTag("topic_option_${topic.id}"),
+                var topicSheetOpen by remember { mutableStateOf(false) }
+                FormFieldButton(
+                    text = selectedTopic?.name ?: stringResource(R.string.topic_none),
+                    onClick = { topicSheetOpen = true },
+                    modifier = Modifier.testTag("topic_selector"),
+                )
+                if (topicSheetOpen) {
+                    ModalBottomSheet(
+                        onDismissRequest = { topicSheetOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 24.dp)
+                                .testTag("topic_popup"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.topic_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("topic_none_option")
+                                    .clickable {
+                                        viewModel.onTopicSelect(null)
+                                        topicSheetOpen = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.topic_none),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.topicId == null) {
+                                    Text(
+                                        text = stringResource(R.string.topic_color_check),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
+                            }
+                            state.topics.forEach { topic ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("topic_option_${topic.id}")
+                                        .clickable {
+                                            viewModel.onTopicSelect(topic.id)
+                                            topicSheetOpen = false
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TopicAvatar(
+                                        iconKey = topic.iconKey,
+                                        colorKey = topic.colorKey,
+                                        customIconPath = topic.customIconPath,
+                                        iconStore = iconStore,
+                                        size = 28.dp,
+                                    )
+                                    Text(
+                                        text = topic.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 10.dp),
+                                    )
+                                    if (state.topicId == topic.id) {
+                                        Text(
+                                            text = stringResource(R.string.topic_color_check),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -406,8 +448,8 @@ fun ReminderEditScreen(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(start = 8.dp, end = 4.dp),
+                            .background(TopicColors.container(selectedTopic.colorKey))
+                            .padding(start = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TopicAvatar(

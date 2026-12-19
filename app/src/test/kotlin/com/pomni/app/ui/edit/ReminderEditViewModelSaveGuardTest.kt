@@ -53,6 +53,7 @@ class ReminderEditViewModelSaveGuardTest {
             recurrence: Recurrence,
             repeatDays: Set<DayOfWeek>,
             requirePhotoConfirmation: Boolean,
+            alarmEnabled: Boolean,
         ): Long {
             gate.await()
             return delegate.createReminder(
@@ -63,6 +64,7 @@ class ReminderEditViewModelSaveGuardTest {
                 recurrence = recurrence,
                 repeatDays = repeatDays,
                 requirePhotoConfirmation = requirePhotoConfirmation,
+                alarmEnabled = alarmEnabled,
             )
         }
     }

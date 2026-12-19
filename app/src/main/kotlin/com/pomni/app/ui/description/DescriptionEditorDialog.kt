@@ -545,20 +545,32 @@ fun DescriptionEditorDialog(
                                                             true
                                                         } else if (event.key == Key.Backspace) {
                                                             val voiceIndex = blocks.indexOfFirst { it.id == item.id }
-                                                            val isTextBlock: (EditableBlock) -> Boolean = {
-                                                                it.block is DescriptionBlock.Paragraph ||
-                                                                    it.block is DescriptionBlock.ChecklistItem
-                                                            }
-                                                            val previousText = if (voiceIndex > 0) {
-                                                                blocks.subList(0, voiceIndex).lastOrNull(isTextBlock)
+                                                            val immediatePrevious = blocks.getOrNull(voiceIndex - 1)
+                                                            if (immediatePrevious != null &&
+                                                                immediatePrevious.block is DescriptionBlock.Paragraph &&
+                                                                immediatePrevious.block.text.isEmpty()
+                                                            ) {
+                                                                // Пустую строку над ГС убираем целиком: запись сдвигается
+                                                                // на строку выше, курсор остаётся на её начале.
+                                                                blocks = blocks.filterNot { it.id == immediatePrevious.id }
+                                                                activeId = item.id
+                                                                pendingFocusId = item.id
                                                             } else {
-                                                                null
-                                                            }
-                                                            if (previousText != null) {
-                                                                // Курсор перед ГС: переходим в конец текста выше и
-                                                                // сразу удаляем последний символ, как на границе строк.
-                                                                focusTextBlock(previousText.id)
-                                                                deleteBackwardFrom(previousText.id)
+                                                                val isTextBlock: (EditableBlock) -> Boolean = {
+                                                                    it.block is DescriptionBlock.Paragraph ||
+                                                                        it.block is DescriptionBlock.ChecklistItem
+                                                                }
+                                                                val previousText = if (voiceIndex > 0) {
+                                                                    blocks.subList(0, voiceIndex).lastOrNull(isTextBlock)
+                                                                } else {
+                                                                    null
+                                                                }
+                                                                if (previousText != null) {
+                                                                    // Курсор перед ГС: переходим в конец текста выше и
+                                                                    // сразу удаляем последний символ, как на границе строк.
+                                                                    focusTextBlock(previousText.id)
+                                                                    deleteBackwardFrom(previousText.id)
+                                                                }
                                                             }
                                                             true
                                                         } else if (event.key == Key.DirectionUp ||
@@ -793,7 +805,23 @@ fun DescriptionEditorDialog(
                                                                 val selection = textSelections[item.id]
                                                                     ?: TextRange(liveText.length)
                                                                 if (selection.collapsed && selection.start == 0) {
-                                                                    deleteBackwardFrom(item.id)
+                                                                    if (deleteBackwardFrom(item.id)) {
+                                                                        true
+                                                                    } else {
+                                                                        val currentIndex = blocks.indexOfFirst { it.id == item.id }
+                                                                        val next = blocks.getOrNull(currentIndex + 1)
+                                                                        if (liveText.isEmpty() &&
+                                                                            next?.block is DescriptionBlock.VoiceNote
+                                                                        ) {
+                                                                            // Пустая строка над голосовым: убираем её,
+                                                                            // голосовое поднимается, курсор — в его начало.
+                                                                            blocks = blocks.filterNot { it.id == item.id }
+                                                                            focusVoiceStart(next.id)
+                                                                            true
+                                                                        } else {
+                                                                            false
+                                                                        }
+                                                                    }
                                                                 } else {
                                                                     // Внутри строки и для выделения — штатное удаление
                                                                     // BasicTextField (с повтором при удержании).

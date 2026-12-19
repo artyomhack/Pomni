@@ -111,6 +111,42 @@ fun DescriptionEditorDialog(
         return editable.id
     }
 
+    fun addVoiceAfterActive(note: DescriptionBlock.VoiceNote) {
+        val activeIndex = blocks.indexOfFirst { it.id == activeId }
+        var insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
+        while (insertAt < blocks.size && blocks[insertAt].block is DescriptionBlock.VoiceNote) {
+            insertAt++
+        }
+        val editable = EditableBlock(nextId++, note)
+        blocks = blocks.toMutableList().also { it.add(insertAt, editable) }
+        val isText: (EditableBlock) -> Boolean = {
+            it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
+        }
+        val target = blocks.getOrNull(activeIndex)?.takeIf(isText)
+            ?: blocks.subList(0, insertAt).lastOrNull(isText)
+            ?: blocks.drop(insertAt + 1).firstOrNull(isText)
+        if (target != null) {
+            activeId = target.id
+            pendingFocusId = target.id
+        } else {
+            val paragraph = EditableBlock(nextId++, DescriptionBlock.Paragraph(""))
+            blocks = blocks.toMutableList().also { it.add(insertAt + 1, paragraph) }
+            activeId = paragraph.id
+            pendingFocusId = paragraph.id
+        }
+    }
+
+    fun textTargetId(): Long? {
+        val index = blocks.indexOfFirst { it.id == activeId }
+        fun isText(block: DescriptionBlock) =
+            block is DescriptionBlock.Paragraph || block is DescriptionBlock.ChecklistItem
+        if (index < 0) return blocks.firstOrNull { isText(it.block) }?.id
+        if (isText(blocks[index].block)) return blocks[index].id
+        val before = blocks.subList(0, index).lastOrNull { isText(it.block) }
+        val after = blocks.drop(index + 1).firstOrNull { isText(it.block) }
+        return (before ?: after)?.id
+    }
+
     fun onEnterFrom(item: EditableBlock) {
         val next = when (item.block) {
             is DescriptionBlock.ChecklistItem -> DescriptionBlock.ChecklistItem("", checked = false)
@@ -148,7 +184,7 @@ fun DescriptionEditorDialog(
         recordingFile = null
         if (duration != null && file != null) {
             val newPath = voiceStore.toRelativePath(file)
-            insertAfterActive(DescriptionBlock.VoiceNote(newPath, duration))
+            addVoiceAfterActive(DescriptionBlock.VoiceNote(newPath, duration))
         } else {
             recordError = true
         }
@@ -208,13 +244,16 @@ fun DescriptionEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val active = blocks.firstOrNull { it.id == activeId }?.block
-                    val activeTextBlock = active as? DescriptionBlock.Paragraph ?: active as? DescriptionBlock.ChecklistItem
+                    val targetTextId = textTargetId()
+                    val activeTextBlock = blocks.firstOrNull { it.id == targetTextId }?.block
+                            as? DescriptionBlock.Paragraph
+                        ?: blocks.firstOrNull { it.id == targetTextId }?.block as? DescriptionBlock.ChecklistItem
                     FilterChip(
                         selected = activeTextBlock?.bold == true,
                         onClick = {
+                            val targetId = textTargetId() ?: return@FilterChip
                             blocks = blocks.map { item ->
-                                if (item.id == activeId) {
+                                if (item.id == targetId) {
                                     val toggled = when (val b = item.block) {
                                         is DescriptionBlock.Paragraph -> b.copy(bold = !b.bold)
                                         is DescriptionBlock.ChecklistItem -> b.copy(bold = !b.bold)
@@ -237,8 +276,9 @@ fun DescriptionEditorDialog(
                     FilterChip(
                         selected = activeTextBlock?.strike == true,
                         onClick = {
+                            val targetId = textTargetId() ?: return@FilterChip
                             blocks = blocks.map { item ->
-                                if (item.id == activeId) {
+                                if (item.id == targetId) {
                                     val toggled = when (val b = item.block) {
                                         is DescriptionBlock.Paragraph -> b.copy(strike = !b.strike)
                                         is DescriptionBlock.ChecklistItem -> b.copy(strike = !b.strike)
@@ -346,49 +386,48 @@ fun DescriptionEditorDialog(
                                                 .testTag("description_voice_block_${item.id}"),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                VoiceNotePlayer(
-                                                    relativePath = block.relativePath,
-                                                    durationMs = block.durationMs,
-                                                    voiceNoteStore = voiceStore,
-                                                )
-                                                BasicTextField(
-                                                    value = block.title,
-                                                    onValueChange = { newTitle ->
-                                                        blocks = blocks.map {
-                                                            if (it.id == item.id && it.block is DescriptionBlock.VoiceNote) {
-                                                                it.copy(
-                                                                    block = (it.block as DescriptionBlock.VoiceNote).copy(
-                                                                        title = newTitle.replace('\n', ' '),
-                                                                    ),
-                                                                )
-                                                            } else {
-                                                                it
-                                                            }
-                                                        }
-                                                    },
-                                                    singleLine = true,
-                                                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    ),
-                                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                                    decorationBox = { inner ->
-                                                        if (block.title.isEmpty()) {
-                                                            Text(
-                                                                text = stringResource(R.string.description_voice_title_hint),
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            VoiceNotePlayer(
+                                                relativePath = block.relativePath,
+                                                durationMs = block.durationMs,
+                                                voiceNoteStore = voiceStore,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            BasicTextField(
+                                                value = block.title,
+                                                onValueChange = { newTitle ->
+                                                    blocks = blocks.map {
+                                                        if (it.id == item.id && it.block is DescriptionBlock.VoiceNote) {
+                                                            it.copy(
+                                                                block = (it.block as DescriptionBlock.VoiceNote).copy(
+                                                                    title = newTitle.replace('\n', ' '),
+                                                                ),
                                                             )
+                                                        } else {
+                                                            it
                                                         }
-                                                        inner()
-                                                    },
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .onFocusChanged { if (it.isFocused) activeId = item.id }
-                                                        .padding(vertical = 4.dp)
-                                                        .testTag("description_voice_title_${item.id}"),
-                                                )
-                                            }
+                                                    }
+                                                },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
+                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                decorationBox = { inner ->
+                                                    if (block.title.isEmpty()) {
+                                                        Text(
+                                                            text = stringResource(R.string.description_voice_title_hint),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    inner()
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .onFocusChanged { if (it.isFocused) activeId = item.id }
+                                                    .padding(vertical = 4.dp)
+                                                    .testTag("description_voice_title_${item.id}"),
+                                            )
                                             TextButton(
                                                 onClick = {
                                                     blocks = blocks.filterNot { it.id == item.id }

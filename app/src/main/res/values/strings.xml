@@ -7,6 +7,7 @@
     <string name="empty_state">Пока нет напоминаний</string>
     <string name="show_completed">Показывать выполненные</string>
     <string name="completed_section">Выполненные</string>
+    <string name="status_completed">Выполнено</string>
     <string name="overdue">Просрочено</string>
 
     <!-- Срочность -->

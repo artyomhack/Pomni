@@ -43,7 +43,7 @@
     <string name="required_mark">*</string>
     <string name="text_error_empty">Введите текст напоминания</string>
     <string name="text_error_too_long">Текст должен быть не длиннее 500 символов</string>
-    <string name="due_field_label">Дата и время</string>
+    <string name="due_field_label">Планируемые дата и время</string>
     <string name="date_strip_more">Дальше</string>
     <string name="topic_clear_symbol">×</string>
     <string name="topic_clear">Очистить тему</string>
@@ -208,6 +208,7 @@
     <string name="completion_photos_title">Фото выполнения</string>
     <string name="return_to_active_label">Вернуть в выполнение</string>
     <string name="return_to_active_hint">Доступно, если дата не раньше сегодняшней</string>
+    <string name="return_to_active_due_hint">Напоминание вернётся в активные и будет запланировано на эти дату и время</string>
     <string name="completion_photos_add">Добавить фото</string>
     <string name="completion_photos_edit">Изменить фото</string>
     <string name="photo_picker_title">Фото выполнения</string>

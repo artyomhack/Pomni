@@ -334,68 +334,70 @@ fun ReminderEditScreen(
                             }
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.completion_photos_title),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    if (state.completionPhotos.isEmpty()) {
-                        FormFieldButton(
-                            text = stringResource(R.string.completion_photos_add),
-                            onClick = { photoPickerOpen = true },
-                            modifier = Modifier.testTag("completion_photos_add"),
+                    if (!state.returnToActive) {
+                        Text(
+                            text = stringResource(R.string.completion_photos_title),
+                            style = MaterialTheme.typography.titleSmall,
                         )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(10.dp)
-                                .testTag("completion_photos_preview"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        if (state.completionPhotos.isEmpty()) {
+                            FormFieldButton(
+                                text = stringResource(R.string.completion_photos_add),
+                                onClick = { photoPickerOpen = true },
+                                modifier = Modifier.testTag("completion_photos_add"),
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(10.dp)
+                                    .testTag("completion_photos_preview"),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                state.completionPhotos.forEachIndexed { index, path ->
-                                    PhotoThumbnailView(
-                                        photoStore = photoStore,
-                                        relativePath = path,
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .clip(MaterialTheme.shapes.medium)
-                                            .testTag("completion_photo_$index"),
-                                    )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    state.completionPhotos.forEachIndexed { index, path ->
+                                        PhotoThumbnailView(
+                                            photoStore = photoStore,
+                                            relativePath = path,
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .testTag("completion_photo_$index"),
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { photoPickerOpen = true },
+                                    modifier = Modifier.testTag("completion_photos_edit"),
+                                ) {
+                                    Text(stringResource(R.string.completion_photos_edit))
                                 }
                             }
-                            TextButton(
-                                onClick = { photoPickerOpen = true },
-                                modifier = Modifier.testTag("completion_photos_edit"),
-                            ) {
-                                Text(stringResource(R.string.completion_photos_edit))
-                            }
                         }
+                        Text(
+                            text = stringResource(R.string.comment_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        TextField(
+                            value = state.completionComment,
+                            onValueChange = viewModel::onCompletionCommentChange,
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.comment_field_placeholder),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            colors = pomniTextFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("completion_comment_field"),
+                        )
                     }
-                    Text(
-                        text = stringResource(R.string.comment_title),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    TextField(
-                        value = state.completionComment,
-                        onValueChange = viewModel::onCompletionCommentChange,
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.comment_field_placeholder),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        shape = MaterialTheme.shapes.medium,
-                        colors = pomniTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("completion_comment_field"),
-                    )
                 }
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
@@ -451,6 +453,14 @@ fun ReminderEditScreen(
                             tagPrefix = "time_minute_",
                         )
                     }
+                }
+                if (state.isCompleted && state.returnToActive) {
+                    Text(
+                        text = stringResource(R.string.return_to_active_due_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("return_to_active_due_hint"),
+                    )
                 }
                 state.dueAtError?.let { error ->
                     Text(

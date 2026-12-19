@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.speech.ModelDownloadListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +39,29 @@ class ThrowingCheckSupportShadow : ShadowSpeechRecognizer() {
     @Implementation
     override fun checkRecognitionSupport(intent: Intent, executor: Executor, callback: Any) {
         throw UnsupportedOperationException("checkRecognitionSupport is not supported")
+    }
+}
+
+/** Shadow API 34 triggerModelDownload с listener: записывает intent и отвечает заданным исходом. */
+@Implements(SpeechRecognizer::class)
+class ListenerModelDownloadShadow : ShadowSpeechRecognizer() {
+    @Implementation
+    fun triggerModelDownload(intent: Intent, executor: Executor, listener: ModelDownloadListener) {
+        lastIntent = intent
+        val error = failWith
+        executor.execute {
+            if (error != null) listener.onError(error) else listener.onScheduled()
+        }
+    }
+
+    companion object {
+        var lastIntent: Intent? = null
+        var failWith: Int? = null
+
+        fun reset() {
+            lastIntent = null
+            failWith = null
+        }
     }
 }
 
@@ -117,6 +142,11 @@ class SpeechRecognizerClientTest {
     private fun startEnsureOfflineModel(language: SpeechLanguage = SpeechLanguage.RU): CompletableDeferred<OfflineModelState> =
         startOnWorker { client.ensureOfflineModel(language) }
 
+    private fun startDownloadOfflineModel(
+        language: SpeechLanguage = SpeechLanguage.RU,
+    ): CompletableDeferred<OfflineDownloadResult> =
+        startOnWorker { client.downloadOfflineModel(language) }
+
     private fun <T> awaitResult(result: CompletableDeferred<T>): T {
         awaitUntil {
             idleMain()
@@ -140,6 +170,10 @@ class SpeechRecognizerClientTest {
 
     private fun resultsBundle(vararg results: String): Bundle = Bundle().apply {
         putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(*results))
+    }
+
+    private fun unstablePartialBundle(vararg results: String): Bundle = resultsBundle(*results).apply {
+        putString("android.speech.extra.UNSTABLE_TEXT", results.firstOrNull().orEmpty())
     }
 
     private fun assertBaseExtras(intent: Intent) {
@@ -166,7 +200,10 @@ class SpeechRecognizerClientTest {
             arrayListOf("ru-RU", "en-US"),
             intent.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES),
         )
-        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, false))
+        assertEquals(
+            RecognizerIntent.LANGUAGE_SWITCH_BALANCED,
+            intent.getStringExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH),
+        )
         assertEquals(
             arrayListOf("ru-RU", "en-US"),
             intent.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES),
@@ -210,10 +247,28 @@ class SpeechRecognizerClientTest {
         val shadow = latestShadow()
         idleMain()
 
-        shadow.triggerOnPartialResults(resultsBundle(""))
-        shadow.triggerOnPartialResults(resultsBundle("купить"))
+        shadow.triggerOnPartialResults(unstablePartialBundle(""))
+        shadow.triggerOnPartialResults(unstablePartialBundle("купить"))
+        shadow.triggerOnPartialResults(unstablePartialBundle("купить хлеб"))
         shadow.triggerOnPartialResults(resultsBundle("купить хлеб"))
         shadow.triggerOnResults(Bundle())
+
+        val outcome = awaitResult(result)
+        assertEquals("купить хлеб", outcome.getOrNull())
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    fun `recognize finishes immediately on stable final partial without waiting for onResults`() {
+        val result = startRecognize()
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerOnPartialResults(unstablePartialBundle("купить"))
+        idleMain()
+        assertFalse("нестабильный partial не должен завершать распознавание", result.isCompleted)
+
+        shadow.triggerOnPartialResults(resultsBundle("купить хлеб"))
 
         val outcome = awaitResult(result)
         assertEquals("купить хлеб", outcome.getOrNull())
@@ -241,7 +296,7 @@ class SpeechRecognizerClientTest {
         val shadow = latestShadow()
         idleMain()
 
-        shadow.triggerOnPartialResults(resultsBundle("позвонить маме"))
+        shadow.triggerOnPartialResults(unstablePartialBundle("позвонить маме"))
         shadow.triggerOnResults(Bundle())
 
         val outcome = awaitResult(result)
@@ -480,5 +535,76 @@ class SpeechRecognizerClientTest {
     @Config(sdk = [32])
     fun `ensureOfflineModel returns UNSUPPORTED below Android 13`() = runBlocking {
         assertEquals(OfflineModelState.UNSUPPORTED, client.ensureOfflineModel(SpeechLanguage.RU))
+    }
+
+    // --- downloadOfflineModel ---
+
+    @Test
+    @Config(shadows = [ListenerModelDownloadShadow::class])
+    fun `downloadOfflineModel schedules download through listener when language is missing`() {
+        ListenerModelDownloadShadow.reset()
+        val result = startDownloadOfflineModel(SpeechLanguage.RU)
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerSupportResult(recognitionSupport(listOf("en-GB")))
+
+        assertEquals(OfflineDownloadResult.SCHEDULED, awaitResult(result))
+        val downloadIntent = ListenerModelDownloadShadow.lastIntent
+        assertNotNull(downloadIntent)
+        assertEquals("ru-RU", downloadIntent!!.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertBaseExtras(downloadIntent)
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    @Config(shadows = [ListenerModelDownloadShadow::class])
+    fun `downloadOfflineModel returns ALREADY_AVAILABLE when language is installed`() {
+        ListenerModelDownloadShadow.reset()
+        val result = startDownloadOfflineModel(SpeechLanguage.EN)
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerSupportResult(recognitionSupport(listOf("en-US")))
+
+        assertEquals(OfflineDownloadResult.ALREADY_AVAILABLE, awaitResult(result))
+        assertNull(ListenerModelDownloadShadow.lastIntent)
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    @Config(shadows = [ListenerModelDownloadShadow::class])
+    fun `downloadOfflineModel returns FAILED when service reports download error`() {
+        ListenerModelDownloadShadow.reset()
+        ListenerModelDownloadShadow.failWith = SpeechRecognizer.ERROR_NETWORK
+        val result = startDownloadOfflineModel(SpeechLanguage.RU)
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerSupportResult(recognitionSupport(listOf("en-GB")))
+
+        assertEquals(OfflineDownloadResult.FAILED, awaitResult(result))
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    fun `downloadOfflineModel returns UNSUPPORTED when service cannot check support`() {
+        val result = startDownloadOfflineModel(SpeechLanguage.RU)
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerSupportError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT)
+
+        assertEquals(OfflineDownloadResult.UNSUPPORTED, awaitResult(result))
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun `downloadOfflineModel returns UNSUPPORTED below Android 13`() = runBlocking {
+        assertEquals(
+            OfflineDownloadResult.UNSUPPORTED,
+            client.downloadOfflineModel(SpeechLanguage.RU),
+        )
     }
 }

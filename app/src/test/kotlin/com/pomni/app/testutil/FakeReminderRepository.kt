@@ -35,6 +35,7 @@ class FakeReminderRepository(
     val deleteCalls = mutableListOf<Long>()
     val completeCalls = mutableListOf<Pair<Long, String?>>()
     val getOrCreateTopicCalls = mutableListOf<String>()
+    val updateCompletionCommentCalls = mutableListOf<Pair<Long, String?>>()
     var ensureDefaultTopicsCalled = false
 
     /** Какой id вернёт [getOrCreateTopic] для новой темы (настраивается тестом). */
@@ -111,6 +112,14 @@ class FakeReminderRepository(
             reminders.value = reminders.value.map {
                 if (it.id == id) it.copy(isCompleted = false, completionPhotoPath = null) else it
             }
+        }
+    }
+
+    override suspend fun updateCompletionComment(id: Long, comment: String?) {
+        updateCompletionCommentCalls += id to comment
+        val normalized = comment?.trim()?.takeIf { it.isNotEmpty() }
+        reminders.value = reminders.value.map {
+            if (it.id == id) it.copy(completionComment = normalized) else it
         }
     }
 

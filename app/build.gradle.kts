@@ -38,6 +38,14 @@ android {
     }
   }
 
+  sourceSets {
+    // Room-схемы (app/schemas) нужны MigrationTestHelper в Robolectric-тестах:
+    // попадают в merged debug assets, release-сборка их не содержит.
+    getByName("debug") {
+      assets.srcDir("$projectDir/schemas")
+    }
+  }
+
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"

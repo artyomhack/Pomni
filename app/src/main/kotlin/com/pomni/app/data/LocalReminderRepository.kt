@@ -68,6 +68,10 @@ class LocalReminderRepository(
         reminderDao.update(current.copy(isCompleted = false, completionPhotoPath = null))
     }
 
+    override suspend fun updateCompletionComment(id: Long, comment: String?) {
+        TODO("not implemented")
+    }
+
     override suspend fun deleteReminder(id: Long) {
         reminderDao.deleteById(id)
     }

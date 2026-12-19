@@ -37,4 +37,8 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
 
     fun completeWithPhoto(id: Long, photoPath: String): Boolean =
         runBlocking { repository.completeReminder(id, photoPath) }
+
+    fun updateCompletionComment(id: Long, comment: String?) {
+        TODO("not implemented")
+    }
 }

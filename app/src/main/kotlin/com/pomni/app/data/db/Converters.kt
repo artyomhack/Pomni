@@ -37,4 +37,12 @@ class Converters {
         } else {
             value.split(",").mapNotNull { it.trim().toLongOrNull() }.distinct()
         }
+
+    @TypeConverter
+    fun stringListToString(value: List<String>): String =
+        value.filter { it.isNotBlank() }.joinToString("\n")
+
+    @TypeConverter
+    fun stringToStringList(value: String): List<String> =
+        if (value.isBlank()) emptyList() else value.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }

@@ -76,6 +76,12 @@ class CalendarViewModel(
         }
     }
 
+    fun deleteReminder(id: Long) {
+        viewModelScope.launch {
+            repository.deleteReminder(id)
+        }
+    }
+
     /** Курсор при смене месяца не теряется: выбранный день → сегодня → первое число месяца. */
     private fun ensureSelectedDayInMonth() {
         val currentMonth = month.value

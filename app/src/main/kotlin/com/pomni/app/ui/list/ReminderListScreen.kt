@@ -73,7 +73,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
@@ -85,6 +84,7 @@ import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
+import com.pomni.app.ui.PhotoSelectionDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
@@ -150,38 +150,9 @@ fun ReminderListScreen(
         }
     }
 
-    var pendingPhotoReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
-    var pendingPhotoPath by rememberSaveable { mutableStateOf("") }
+    var photoPickerReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var photoBusyReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
-
-    val takePictureLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { success ->
-        val id = pendingPhotoReminderId
-        val path = pendingPhotoPath
-        pendingPhotoReminderId = NO_REMINDER_ID
-        pendingPhotoPath = ""
-        if (success && id != NO_REMINDER_ID && path.isNotEmpty()) {
-            val completed = viewModel.completeWithPhoto(id, path)
-            if (completed) {
-                pendingCommentReminderId = id
-            } else {
-                // Напоминание удалено, пока была открыта камера: не оставляем файл-сироту.
-                runCatching { photoStore.fromRelativePath(path).delete() }
-                if (photoBusyReminderId == id) {
-                    photoBusyReminderId = NO_REMINDER_ID
-                }
-            }
-        } else {
-            if (path.isNotEmpty()) {
-                runCatching { photoStore.fromRelativePath(path).delete() }
-            }
-            if (photoBusyReminderId == id) {
-                photoBusyReminderId = NO_REMINDER_ID
-            }
-        }
-    }
 
     LaunchedEffect(state.completed) {
         if (photoBusyReminderId != NO_REMINDER_ID && state.completed.any { it.id == photoBusyReminderId }) {
@@ -189,20 +160,14 @@ fun ReminderListScreen(
         }
     }
 
-    val launchPhotoCapture: (Long) -> Unit = { reminderId ->
-        val file = photoStore.newPhotoFile(reminderId, System.currentTimeMillis())
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingPhotoReminderId = reminderId
-        pendingPhotoPath = photoStore.toRelativePath(file)
-        photoBusyReminderId = reminderId
-        takePictureLauncher.launch(uri)
-    }
-
     val onCompleteClick: (Reminder) -> Unit = { reminder ->
         when {
             reminder.id == photoBusyReminderId -> Unit
             reminder.isCompleted -> viewModel.setCompleted(reminder.id, false)
-            reminder.requirePhotoConfirmation -> launchPhotoCapture(reminder.id)
+            reminder.requirePhotoConfirmation -> {
+                photoBusyReminderId = reminder.id
+                photoPickerReminderId = reminder.id
+            }
             else -> viewModel.setCompleted(reminder.id, true)
         }
     }
@@ -638,6 +603,30 @@ fun ReminderListScreen(
                 }
             }
         }
+    }
+
+    if (photoPickerReminderId != NO_REMINDER_ID) {
+        val reminderId = photoPickerReminderId
+        PhotoSelectionDialog(
+            reminderId = reminderId,
+            initialPhotos = emptyList(),
+            photoStore = photoStore,
+            onDismiss = {
+                photoPickerReminderId = NO_REMINDER_ID
+                if (photoBusyReminderId == reminderId) photoBusyReminderId = NO_REMINDER_ID
+            },
+            onConfirm = { paths ->
+                val completed = viewModel.completeWithPhoto(reminderId, paths)
+                if (completed) {
+                    pendingCommentReminderId = reminderId
+                } else {
+                    // Напоминание удалено, пока выбирали фото: не оставляем файлы-сироты.
+                    paths.forEach { photoStore.delete(it) }
+                }
+                photoPickerReminderId = NO_REMINDER_ID
+                if (photoBusyReminderId == reminderId) photoBusyReminderId = NO_REMINDER_ID
+            },
+        )
     }
 
     if (pendingCommentReminderId != NO_REMINDER_ID) {

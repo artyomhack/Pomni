@@ -60,8 +60,8 @@ class SchedulingReminderRepository(
         scheduler.schedule(reminder)
     }
 
-    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
-        val completed = delegate.completeReminder(id, photoPath)
+    override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
+        val completed = delegate.completeReminder(id, photoPaths)
         if (completed) {
             scheduler.cancel(id)
         }

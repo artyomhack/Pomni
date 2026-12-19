@@ -3,7 +3,10 @@ import com.pomni.app.ui.description.VoiceNotePlayer
 import com.pomni.app.ui.description.DescriptionEditorDialog
 import com.pomni.app.ui.description.DescriptionContent
 import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.ui.PhotoSelectionDialog
+import com.pomni.app.ui.PhotoThumbnailView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.IconButton
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,12 +55,14 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,7 +108,19 @@ fun ReminderEditScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
+    val photoStore = remember(context) { PhotoStore(context) }
     var descriptionEditorOpen by rememberSaveable { mutableStateOf(false) }
+    var photoPickerOpen by rememberSaveable { mutableStateOf(false) }
+    val sessionCommitted = remember { mutableStateOf(false) }
+    val sessionAddedPhotos = remember { mutableSetOf<String>() }
+    val latestState by rememberUpdatedState(state)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!sessionCommitted.value) {
+                sessionAddedPhotos.forEach { photoStore.delete(it) }
+            }
+        }
+    }
 
     if (state.isLoading) {
         Scaffold(
@@ -125,8 +143,16 @@ fun ReminderEditScreen(
 
     LaunchedEffect(state.isSaved, state.isDeleted) {
         when {
-            state.isSaved -> onDone(true)
-            state.isDeleted -> onDone(false)
+            state.isSaved -> {
+                sessionCommitted.value = true
+                (state.originalCompletionPhotos - state.completionPhotos.toSet())
+                    .forEach { photoStore.delete(it) }
+                onDone(true)
+            }
+            state.isDeleted -> {
+                sessionCommitted.value = true
+                onDone(false)
+            }
         }
     }
 
@@ -266,6 +292,71 @@ fun ReminderEditScreen(
                             modifier = Modifier.testTag("description_edit_button"),
                         )
                     }
+                }
+
+                if (state.isCompleted) {
+                    Text(
+                        text = stringResource(R.string.completion_photos_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (state.completionPhotos.isEmpty()) {
+                        FormFieldButton(
+                            text = stringResource(R.string.completion_photos_add),
+                            onClick = { photoPickerOpen = true },
+                            modifier = Modifier.testTag("completion_photos_add"),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(10.dp)
+                                .testTag("completion_photos_preview"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                state.completionPhotos.forEachIndexed { index, path ->
+                                    PhotoThumbnailView(
+                                        photoStore = photoStore,
+                                        relativePath = path,
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .testTag("completion_photo_$index"),
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { photoPickerOpen = true },
+                                modifier = Modifier.testTag("completion_photos_edit"),
+                            ) {
+                                Text(stringResource(R.string.completion_photos_edit))
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.comment_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    TextField(
+                        value = state.completionComment,
+                        onValueChange = viewModel::onCompletionCommentChange,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.comment_field_placeholder),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        colors = pomniTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("completion_comment_field"),
+                    )
                 }
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
@@ -625,6 +716,27 @@ fun ReminderEditScreen(
         )
     }
 
+    if (photoPickerOpen) {
+        PhotoSelectionDialog(
+            reminderId = state.reminderId ?: 0L,
+            initialPhotos = state.completionPhotos,
+            photoStore = photoStore,
+            onDismiss = { photoPickerOpen = false },
+            onConfirm = { paths ->
+                val previous = state.completionPhotos.toSet()
+                val next = paths.toSet()
+                sessionAddedPhotos.addAll(next - previous)
+                (previous - next).forEach { removed ->
+                    if (sessionAddedPhotos.remove(removed)) {
+                        photoStore.delete(removed)
+                    }
+                }
+                viewModel.onCompletionPhotosChange(paths)
+                photoPickerOpen = false
+            },
+        )
+    }
+
     if (showDatePicker) {
         PomniDatePickerDialog(
             initialDate = selectedDate,
@@ -651,6 +763,11 @@ fun ReminderEditScreen(
                         state.description
                             .filterIsInstance<DescriptionBlock.VoiceNote>()
                             .forEach { voiceNoteStore.delete(it.relativePath) }
+                        (state.completionPhotos + state.originalCompletionPhotos + sessionAddedPhotos)
+                            .toSet()
+                            .forEach { photoStore.delete(it) }
+                        sessionAddedPhotos.clear()
+                        sessionCommitted.value = true
                         viewModel.delete()
                     },
                     modifier = Modifier.testTag("delete_confirm_button"),

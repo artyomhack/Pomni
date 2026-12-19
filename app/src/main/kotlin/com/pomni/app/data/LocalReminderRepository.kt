@@ -63,15 +63,20 @@ class LocalReminderRepository(
         reminderDao.update(reminder)
     }
 
-    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
+    override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
         val current = reminderDao.getById(id) ?: return false
-        if (current.requirePhotoConfirmation && photoPath.isNullOrBlank()) {
+        val normalized = normalizeCompletionPhotoPaths(photoPaths)
+        require(normalized.size <= MAX_COMPLETION_PHOTOS) {
+            "Too many completion photos: ${normalized.size}"
+        }
+        if (current.requirePhotoConfirmation && normalized.isEmpty()) {
             throw PhotoRequiredException("Photo confirmation is required to complete reminder $id")
         }
         reminderDao.update(
             current.copy(
                 isCompleted = true,
-                completionPhotoPath = photoPath,
+                completionPhotoPath = normalized.firstOrNull(),
+                completionPhotoPaths = normalized,
                 completedAtUtc = clock.millis(),
                 completionComment = null,
             ),
@@ -89,6 +94,7 @@ class LocalReminderRepository(
             current.copy(
                 isCompleted = false,
                 completionPhotoPath = null,
+                completionPhotoPaths = emptyList(),
                 completedAtUtc = null,
                 completionComment = null,
             ),

@@ -82,8 +82,11 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         }
     }
 
+    fun completeWithPhoto(id: Long, photoPaths: List<String>): Boolean =
+        runBlocking { repository.completeReminder(id, photoPaths) }
+
     fun completeWithPhoto(id: Long, photoPath: String): Boolean =
-        runBlocking { repository.completeReminder(id, photoPath) }
+        completeWithPhoto(id, listOf(photoPath))
 
     fun updateCompletionComment(id: Long, comment: String?) {
         viewModelScope.launch {

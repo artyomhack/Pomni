@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.decodeReminderDescription
+import com.pomni.app.data.normalizeCompletionPhotoPaths
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +72,10 @@ class ReminderEditViewModel(
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
                     description = decodeReminderDescription(reminder),
+                    isCompleted = reminder.isCompleted,
+                    completionPhotos = reminder.resolvedCompletionPhotoPaths,
+                    originalCompletionPhotos = reminder.resolvedCompletionPhotoPaths,
+                    completionComment = reminder.completionComment.orEmpty(),
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -140,6 +147,18 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(description = blocks) }
     }
 
+    fun onCompletionPhotosChange(paths: List<String>) {
+        _uiState.update { state ->
+            state.copy(
+                completionPhotos = normalizeCompletionPhotoPaths(paths).take(MAX_COMPLETION_PHOTOS),
+            )
+        }
+    }
+
+    fun onCompletionCommentChange(value: String) {
+        _uiState.update { it.copy(completionComment = value) }
+    }
+
     fun onTranscribedText(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
@@ -166,7 +185,8 @@ class ReminderEditViewModel(
         val dueAt = state.dueAtUtc
         val dueError = when {
             dueAt == null -> FormError.DUE_REQUIRED
-            dueAt <= now && (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
+            dueAt <= now && loadedReminder?.isCompleted != true &&
+                (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
             else -> null
         }
         val repeatDaysError = if (state.recurrence == Recurrence.CUSTOM_DAYS && state.repeatDays.isEmpty()) {
@@ -212,6 +232,9 @@ class ReminderEditViewModel(
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
                 val fresh = repository.getReminder(existingId)
                 if (fresh != null) {
+                    val normalizedPhotos = normalizeCompletionPhotoPaths(current.completionPhotos)
+                        .take(MAX_COMPLETION_PHOTOS)
+                    val editingCompleted = loadedReminder?.isCompleted == true
                     val updated = fresh.copy(
                         text = current.text.trim(),
                         dueAtUtc = due,
@@ -225,6 +248,21 @@ class ReminderEditViewModel(
                         description = DescriptionCodec.encode(current.description),
                         descriptionVoicePath = null,
                         descriptionVoiceDurationMs = null,
+                        completionPhotoPath = if (editingCompleted) {
+                            normalizedPhotos.firstOrNull()
+                        } else {
+                            fresh.completionPhotoPath
+                        },
+                        completionPhotoPaths = if (editingCompleted) {
+                            normalizedPhotos
+                        } else {
+                            fresh.completionPhotoPaths
+                        },
+                        completionComment = if (editingCompleted) {
+                            current.completionComment.trim().takeIf { it.isNotEmpty() }
+                        } else {
+                            fresh.completionComment
+                        },
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated

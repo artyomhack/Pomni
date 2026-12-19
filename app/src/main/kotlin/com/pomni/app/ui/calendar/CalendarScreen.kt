@@ -1,85 +1,85 @@
 package com.pomni.app.ui.calendar
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import com.pomni.app.ui.description.DescriptionContent
-import com.pomni.app.data.VoiceNoteStore
-import com.pomni.app.data.decodeReminderDescription
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Button
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.window.Dialog
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
+import com.pomni.app.data.VoiceNoteStore
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
-import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
+import com.pomni.app.data.db.resolvedTopicIds
+import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.ui.CompletionCommentDialog
+import com.pomni.app.ui.PhotoThumbnailView
 import com.pomni.app.ui.TopicChip
+import com.pomni.app.ui.ZoomablePhotoView
 import com.pomni.app.ui.dayLabelRes
+import com.pomni.app.ui.description.DescriptionContent
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -87,8 +87,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val NO_REMINDER_ID = 0L
-private const val THUMBNAIL_MAX_SIDE_PX = 128
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(
     viewModel: CalendarViewModel,
@@ -108,10 +108,15 @@ fun CalendarScreen(
     val topicById = remember(topics) { topics.associateBy { it.id } }
     var editingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var detailReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val photoSavedMessage = stringResource(R.string.calendar_photo_saved)
+    val photoSaveErrorMessage = stringResource(R.string.calendar_photo_save_error)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = bottomBar,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -179,9 +184,11 @@ fun CalendarScreen(
                     Row(modifier = Modifier.fillMaxWidth()) {
                         week.forEach { date ->
                             if (date == null) {
-                                Spacer(modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp))
+                                Spacer(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp),
+                                )
                             } else {
                                 val hasCompleted = state.completedByDay.containsKey(date)
                                 val hasActive = state.activeByDay.containsKey(date)
@@ -309,7 +316,7 @@ fun CalendarScreen(
                                 timeFormatter = timeFormatter,
                                 topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
-                                onClick = { onPlannedClick(reminder.id) },
+                                onClick = { detailReminderId = reminder.id },
                             )
                         }
                     }
@@ -344,18 +351,47 @@ fun CalendarScreen(
             .asSequence()
             .flatten()
             .firstOrNull { it.id == reminderId }
+            ?: state.activeByDay.values
+                .asSequence()
+                .flatten()
+                .firstOrNull { it.id == reminderId }
         if (reminder == null) {
             LaunchedEffect(reminderId) { detailReminderId = NO_REMINDER_ID }
         } else {
-            CalendarDetailDialog(
+            CalendarDetailSheet(
                 reminder = reminder,
+                isCompleted = reminder.isCompleted,
                 photoStore = photoStore,
                 voiceNoteStore = voiceNoteStore,
+                zone = zone,
+                timeFormatter = timeFormatter,
+                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
+                iconStore = iconStore,
                 onEditComment = {
                     detailReminderId = NO_REMINDER_ID
                     editingCommentReminderId = reminderId
                 },
-                onClose = { detailReminderId = NO_REMINDER_ID },
+                onEdit = {
+                    detailReminderId = NO_REMINDER_ID
+                    onPlannedClick(reminderId)
+                },
+                onDelete = {
+                    decodeReminderDescription(reminder)
+                        .filterIsInstance<DescriptionBlock.VoiceNote>()
+                        .forEach { voiceNoteStore.delete(it.relativePath) }
+                    reminder.resolvedCompletionPhotoPaths.forEach { photoStore.delete(it) }
+                    viewModel.deleteReminder(reminderId)
+                    detailReminderId = NO_REMINDER_ID
+                },
+                onSavePhoto = { path ->
+                    scope.launch {
+                        val saved = photoStore.saveToGallery(path)
+                        snackbarHostState.showSnackbar(
+                            if (saved) photoSavedMessage else photoSaveErrorMessage,
+                        )
+                    }
+                },
+                onDismiss = { detailReminderId = NO_REMINDER_ID },
             )
         }
     }
@@ -460,7 +496,7 @@ private fun CalendarItem(
     val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
     val timeText = Instant.ofEpochMilli(completionTime(reminder)).atZone(zone).format(timeFormatter)
     val commentDescription = stringResource(R.string.comment_edit)
-    val photoPath = reminder.completionPhotoPath
+    val photoPaths = reminder.resolvedCompletionPhotoPaths
 
     Card(
         modifier = Modifier
@@ -508,12 +544,30 @@ private fun CalendarItem(
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
             }
-            if (!photoPath.isNullOrBlank()) {
-                PhotoThumbnail(
-                    photoStore = photoStore,
-                    reminderId = reminder.id,
-                    relativePath = photoPath,
-                )
+            if (photoPaths.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("calendar_item_photos_${reminder.id}"),
+                ) {
+                    photoPaths.forEachIndexed { index, path ->
+                        PhotoThumbnailView(
+                            photoStore = photoStore,
+                            relativePath = path,
+                            maxSidePx = 384,
+                            modifier = Modifier
+                                .size(96.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .testTag(
+                                    if (index == 0) {
+                                        "photo_thumbnail_${reminder.id}"
+                                    } else {
+                                        "photo_thumbnail_${reminder.id}_$index"
+                                    },
+                                ),
+                        )
+                    }
+                }
             }
             val comment = reminder.completionComment
             if (!comment.isNullOrBlank()) {
@@ -547,6 +601,292 @@ private fun CalendarItem(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun CalendarDetailSheet(
+    reminder: Reminder,
+    isCompleted: Boolean,
+    photoStore: PhotoStore,
+    voiceNoteStore: VoiceNoteStore,
+    zone: ZoneId,
+    timeFormatter: DateTimeFormatter,
+    topics: List<Topic>,
+    iconStore: TopicIconStorage,
+    onEditComment: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onSavePhoto: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val photoPaths = reminder.resolvedCompletionPhotoPaths
+    val timeMillis = if (isCompleted) completionTime(reminder) else reminder.dueAtUtc
+    val timeText = Instant.ofEpochMilli(timeMillis).atZone(zone).format(timeFormatter)
+    val timeLabel = stringResource(
+        if (isCompleted) R.string.calendar_detail_completed_at else R.string.calendar_detail_planned_for,
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.9f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("calendar_detail_sheet"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = reminder.text,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("calendar_detail_title"),
+                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("calendar_detail_close"),
+                ) {
+                    Text(stringResource(R.string.close))
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    text = "$timeLabel · $timeText",
+                    emphasized = false,
+                )
+                StatusPill(
+                    text = stringResource(urgencyLabelRes(reminder.urgency)),
+                    emphasized = reminder.urgency == Urgency.URGENT,
+                    containerColor = UrgencyColors.container(reminder.urgency),
+                    contentColor = UrgencyColors.content(reminder.urgency),
+                )
+                topics.forEach { topic ->
+                    TopicChip(topic = topic, iconStore = iconStore)
+                }
+            }
+
+            if (isCompleted && photoPaths.isNotEmpty()) {
+                DetailSectionCard(title = stringResource(R.string.completion_photos_title)) {
+                    DetailPhotoGallery(
+                        photoPaths = photoPaths,
+                        photoStore = photoStore,
+                        onSavePhoto = onSavePhoto,
+                    )
+                }
+            }
+
+            val descBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
+                decodeReminderDescription(reminder)
+            }
+            if (descBlocks.isNotEmpty()) {
+                DetailSectionCard(title = stringResource(R.string.description_title)) {
+                    DescriptionContent(
+                        blocks = descBlocks,
+                        voiceNoteStore = voiceNoteStore,
+                        modifier = Modifier.testTag("calendar_detail_description"),
+                    )
+                }
+            }
+
+            if (isCompleted) {
+                DetailSectionCard(title = stringResource(R.string.comment_title)) {
+                    val comment = reminder.completionComment
+                    Text(
+                        text = if (comment.isNullOrBlank()) {
+                            stringResource(R.string.comment_empty_hint)
+                        } else {
+                            comment
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (comment.isNullOrBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.testTag("calendar_detail_comment"),
+                    )
+                    Button(
+                        onClick = onEditComment,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("calendar_detail_edit_comment"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_edit),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                if (comment.isNullOrBlank()) R.string.comment_add else R.string.comment_edit,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onEdit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("calendar_detail_edit"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text(stringResource(R.string.calendar_detail_edit), style = MaterialTheme.typography.labelLarge)
+                }
+                if (isCompleted) {
+                    Button(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("calendar_detail_delete"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.calendar_detail_delete), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.delete_title)) },
+            text = { Text(stringResource(R.string.delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("calendar_detail_delete_confirm"),
+                ) {
+                    Text(stringResource(R.string.confirm_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirm = false },
+                    modifier = Modifier.testTag("calendar_detail_delete_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DetailSectionCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DetailPhotoGallery(
+    photoPaths: List<String>,
+    photoStore: PhotoStore,
+    onSavePhoto: (String) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = 0) { photoPaths.size }
+    HorizontalPager(
+        state = pagerState,
+        pageSpacing = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("calendar_detail_photos"),
+    ) { page ->
+        val path = photoPaths[page]
+        ZoomablePhotoView(
+            photoStore = photoStore,
+            relativePath = path,
+            modifier = Modifier.testTag(
+                if (page == 0) "calendar_detail_photo" else "calendar_detail_photo_$page",
+            ),
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val currentPath = photoPaths.getOrElse(pagerState.currentPage) { photoPaths.first() }
+        Text(
+            text = "${pagerState.currentPage + 1} / ${photoPaths.size}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("calendar_detail_photo_counter"),
+        )
+        Button(
+            onClick = { onSavePhoto(currentPath) },
+            modifier = Modifier.testTag("calendar_detail_save_photo"),
+            shape = MaterialTheme.shapes.medium,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            Text(stringResource(R.string.calendar_detail_save_photo), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
 @Composable
 private fun StatusPill(
     text: String,
@@ -565,210 +905,4 @@ private fun StatusPill(
             .background(container)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
-}
-
-@Composable
-private fun PhotoThumbnail(photoStore: PhotoStore, reminderId: Long, relativePath: String) {
-    var bitmap by remember(relativePath) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(relativePath) {
-        bitmap = withContext(Dispatchers.IO) {
-            loadThumbnail(photoStore.fromRelativePath(relativePath))
-        }
-    }
-    val image = bitmap
-    if (image != null) {
-        Image(
-            bitmap = image,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(96.dp)
-                .clip(MaterialTheme.shapes.small)
-                .testTag("photo_thumbnail_$reminderId"),
-        )
-    }
-}
-
-private fun loadThumbnail(file: File): ImageBitmap? {
-    if (!file.exists() || file.length() == 0L) return null
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-        var sampleSize = 1
-        while (maxSide / sampleSize > THUMBNAIL_MAX_SIDE_PX) {
-            sampleSize *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
-    } catch (_: Exception) {
-        null
-    }
-}
-
-
-@Composable
-private fun CalendarDetailDialog(
-    reminder: Reminder,
-    photoStore: PhotoStore,
-    voiceNoteStore: VoiceNoteStore,
-    onEditComment: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Dialog(onDismissRequest = onClose) {
-        androidx.compose.material3.Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-                    .testTag("calendar_detail_dialog"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = reminder.text,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag("calendar_detail_close"),
-                    ) {
-                        Text(stringResource(R.string.close))
-                    }
-                }
-                val photoPath = reminder.completionPhotoPath
-                if (!photoPath.isNullOrBlank()) {
-                    ZoomablePhoto(
-                        photoStore = photoStore,
-                        relativePath = photoPath,
-                        modifier = Modifier.testTag("calendar_detail_photo"),
-                    )
-                }
-                val descBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
-                    decodeReminderDescription(reminder)
-                }
-                if (descBlocks.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.description_title),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    DescriptionContent(
-                        blocks = descBlocks,
-                        voiceNoteStore = voiceNoteStore,
-                        modifier = Modifier.testTag("calendar_detail_description"),
-                    )
-                }
-                val comment = reminder.completionComment
-                Text(
-                    text = stringResource(R.string.comment_title),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = if (comment.isNullOrBlank()) {
-                        stringResource(R.string.comment_empty_hint)
-                    } else {
-                        comment
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (comment.isNullOrBlank()) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.testTag("calendar_detail_comment"),
-                )
-                Button(
-                    onClick = onEditComment,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("calendar_detail_edit_comment"),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = if (comment.isNullOrBlank()) {
-                        ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_edit),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            if (comment.isNullOrBlank()) R.string.comment_add else R.string.comment_edit,
-                        ),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ZoomablePhoto(
-    photoStore: PhotoStore,
-    relativePath: String,
-    modifier: Modifier = Modifier,
-) {
-    var bitmap by remember(relativePath) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(relativePath) {
-        bitmap = withContext(Dispatchers.IO) {
-            decodeFullPhoto(photoStore.fromRelativePath(relativePath))
-        }
-    }
-    var scale by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val image = bitmap
-    if (image != null) {
-        Image(
-            bitmap = image.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 5f)
-                        offset = if (scale > 1f) offset + pan else Offset.Zero
-                    }
-                }
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
-                },
-        )
-    }
-}
-
-private fun decodeFullPhoto(file: File): Bitmap? {
-    if (!file.exists()) return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-    while (maxSide / sample > 1600) sample *= 2
-    return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
 }

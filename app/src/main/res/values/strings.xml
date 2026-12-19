@@ -205,4 +205,22 @@
     <string name="topic_error_icon_invalid">Не удалось прочитать изображение</string>
     <string name="topic_error_icon_save">Не удалось сохранить иконку</string>
     <string name="topic_error_save">Не удалось сохранить тематику</string>
+    <string name="completion_photos_title">Фото выполнения</string>
+    <string name="completion_photos_add">Добавить фото</string>
+    <string name="completion_photos_edit">Изменить фото</string>
+    <string name="photo_picker_title">Фото выполнения</string>
+    <string name="photo_picker_counter">%1$d из %2$d</string>
+    <string name="photo_picker_empty">Сделайте фото или выберите из галереи (до 5)</string>
+    <string name="photo_picker_camera">Сделать фото</string>
+    <string name="photo_picker_gallery">Из галереи</string>
+    <string name="photo_picker_confirm">Готово</string>
+    <string name="photo_picker_remove">Удалить фото</string>
+    <string name="photo_picker_error">Не удалось добавить фото</string>
+    <string name="calendar_detail_edit">Редактировать</string>
+    <string name="calendar_detail_delete">Удалить</string>
+    <string name="calendar_detail_save_photo">Сохранить фото</string>
+    <string name="calendar_photo_saved">Фото сохранено в галерею</string>
+    <string name="calendar_photo_save_error">Не удалось сохранить фото</string>
+    <string name="calendar_detail_completed_at">Выполнено</string>
+    <string name="calendar_detail_planned_for">Запланировано</string>
 </resources>

@@ -79,6 +79,13 @@
     <string name="speech_error_language">Язык не поддерживается распознаванием.</string>
     <string name="speech_error_unavailable">Распознавание речи недоступно на устройстве.</string>
     <string name="speech_error_generic">Не удалось распознать речь. Попробуйте ещё раз.</string>
+    <string name="speech_offline_message">Нет интернета. Скачайте офлайн-пакеты распознавания, чтобы голос работал без сети.</string>
+    <string name="speech_download_packages">Скачать пакеты</string>
+    <string name="speech_download_started">Скачивание офлайн-пакетов запущено. После загрузки голос будет работать без интернета.</string>
+    <string name="speech_download_already">Офлайн-пакеты уже установлены.</string>
+    <string name="speech_download_failed">Не удалось запустить скачивание офлайн-пакетов. Проверьте интернет и попробуйте ещё раз.</string>
+    <string name="speech_download_unsupported">Скачивание офлайн-пакетов не поддерживается на устройстве.</string>
+    <string name="speech_download_needs_internet">Для скачивания офлайн-пакетов нужен интернет. Включите интернет и нажмите «Скачать пакеты» ещё раз.</string>
 
     <!-- Нижняя навигация -->
     <string name="tab_reminders">Напоминания</string>

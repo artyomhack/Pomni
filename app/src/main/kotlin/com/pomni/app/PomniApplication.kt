@@ -14,6 +14,8 @@ import com.pomni.app.notifications.ReminderNotifier
 import com.pomni.app.notifications.ReminderRescheduler
 import com.pomni.app.notifications.ReminderScheduler
 import com.pomni.app.notifications.SchedulingReminderRepository
+import com.pomni.app.speech.AndroidNetworkMonitor
+import com.pomni.app.speech.NetworkMonitor
 import com.pomni.app.speech.SpeechRecognizerClient
 import com.pomni.app.speech.SpeechToText
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +56,8 @@ class AppContainer(application: Application) {
     val notifier: ReminderNotifier = ReminderNotifier(application)
 
     val speechToText: SpeechToText = SpeechRecognizerClient(application)
+
+    val networkMonitor: NetworkMonitor = AndroidNetworkMonitor(application)
 
     val localRepository: ReminderRepository =
         LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)

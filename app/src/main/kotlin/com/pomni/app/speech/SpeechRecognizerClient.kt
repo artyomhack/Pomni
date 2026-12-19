@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -11,14 +12,18 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 // Android 14 (API 34) introduced automatic language detection and switching for SpeechRecognizer.
 private const val API_LANGUAGE_DETECTION_SWITCH = 34
 private const val MAX_LANGUAGE_SWITCHES = 1
+private const val DOWNLOAD_CALLBACK_TIMEOUT_MS = 3000L
+private const val EXTRA_UNSTABLE_TEXT = "android.speech.extra.UNSTABLE_TEXT"
 
 /** Таймаут тишины (мс): сервис распознавания завершает запись после паузы; тип extra — Int. */
 const val SILENCE_TIMEOUT_MS = 2500
@@ -62,6 +67,12 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
                             if (!text.isNullOrBlank()) {
                                 transcript.clear()
                                 transcript.append(text.trim())
+                                // Стабильный (финальный) partial приходит без UNSTABLE_TEXT:
+                                // онлайн- и офлайн-распознаватели могут не закрывать сессию сами,
+                                // поэтому завершаем сразу, не дожидаясь onResults/таймаута.
+                                if (partialResults?.containsKey(EXTRA_UNSTABLE_TEXT) == false) {
+                                    finish(transcript.toString(), SpeechRecognizer.ERROR_NO_MATCH)
+                                }
                             }
                         }
 
@@ -144,13 +155,7 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
 
                 override fun onSupportResult(recognitionSupport: RecognitionSupport) {
                     if (!cont.isActive) return
-                    val installed = recognitionSupport.installedOnDeviceLanguages.orEmpty()
-                    val languageCode = language.localeTag.substringBefore("-")
-                    val hasLanguage = installed.any { tag ->
-                        tag.equals(language.localeTag, ignoreCase = true) ||
-                            tag.substringBefore("-").equals(languageCode, ignoreCase = true)
-                    }
-                    if (hasLanguage) {
+                    if (recognitionSupport.hasInstalledLanguage(language)) {
                         cont.resume(OfflineModelState.AVAILABLE)
                     } else {
                         recognizer.triggerModelDownload(intent)
@@ -159,6 +164,94 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
                 }
             },
         )
+    }
+
+    override suspend fun downloadOfflineModel(language: SpeechLanguage): OfflineDownloadResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return OfflineDownloadResult.UNSUPPORTED
+        }
+        return withContext(Dispatchers.Main.immediate) {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            try {
+                withTimeoutOrNull(DOWNLOAD_CALLBACK_TIMEOUT_MS) {
+                    requestOfflineModelDownload(recognizer, language)
+                } ?: OfflineDownloadResult.SCHEDULED
+            } catch (_: UnsupportedOperationException) {
+                OfflineDownloadResult.UNSUPPORTED
+            } finally {
+                recognizer.destroy()
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun requestOfflineModelDownload(
+        recognizer: SpeechRecognizer,
+        language: SpeechLanguage,
+    ): OfflineDownloadResult = suspendCancellableCoroutine { cont ->
+        val intent = buildRecognizerIntent(listOf(language))
+        recognizer.checkRecognitionSupport(
+            intent,
+            ContextCompat.getMainExecutor(context),
+            object : RecognitionSupportCallback {
+                override fun onError(error: Int) {
+                    if (cont.isActive) {
+                        cont.resume(OfflineDownloadResult.UNSUPPORTED)
+                    }
+                }
+
+                override fun onSupportResult(recognitionSupport: RecognitionSupport) {
+                    if (!cont.isActive) return
+                    if (recognitionSupport.hasInstalledLanguage(language)) {
+                        cont.resume(OfflineDownloadResult.ALREADY_AVAILABLE)
+                        return
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        triggerModelDownloadWithListener(recognizer, intent, cont)
+                    } else {
+                        recognizer.triggerModelDownload(intent)
+                        cont.resume(OfflineDownloadResult.SCHEDULED)
+                    }
+                }
+            },
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun triggerModelDownloadWithListener(
+        recognizer: SpeechRecognizer,
+        intent: Intent,
+        cont: CancellableContinuation<OfflineDownloadResult>,
+    ) {
+        recognizer.triggerModelDownload(
+            intent,
+            ContextCompat.getMainExecutor(context),
+            object : ModelDownloadListener {
+                override fun onProgress(progress: Int) = Unit
+
+                override fun onScheduled() {
+                    if (cont.isActive) cont.resume(OfflineDownloadResult.SCHEDULED)
+                }
+
+                override fun onSuccess() {
+                    if (cont.isActive) cont.resume(OfflineDownloadResult.ALREADY_AVAILABLE)
+                }
+
+                override fun onError(error: Int) {
+                    if (cont.isActive) cont.resume(OfflineDownloadResult.FAILED)
+                }
+            },
+        )
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun RecognitionSupport.hasInstalledLanguage(language: SpeechLanguage): Boolean {
+    val installed = installedOnDeviceLanguages.orEmpty()
+    val languageCode = language.localeTag.substringBefore("-")
+    return installed.any { tag ->
+        tag.equals(language.localeTag, ignoreCase = true) ||
+            tag.substringBefore("-").equals(languageCode, ignoreCase = true)
     }
 }
 
@@ -184,7 +277,10 @@ internal fun buildRecognizerIntent(
         if (sdkInt >= API_LANGUAGE_DETECTION_SWITCH && languages.size > 1) {
             putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(tags))
-            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, true)
+            putExtra(
+                RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                RecognizerIntent.LANGUAGE_SWITCH_BALANCED,
+            )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, ArrayList(tags))
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_MAX_SWITCHES, MAX_LANGUAGE_SWITCHES)
         }

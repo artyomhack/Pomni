@@ -1,8 +1,9 @@
 package com.pomni.app.ui.personalization
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.pomni.app.data.TopicColorKeys
 
 data class TopicColorSpec(
@@ -69,12 +70,15 @@ object TopicColors {
     @Composable
     fun accent(key: String): Color {
         val spec = spec(key)
-        return if (isSystemInDarkTheme()) spec.accentDark else spec.accentLight
+        return if (isDarkTheme()) spec.accentDark else spec.accentLight
     }
 
     @Composable
     fun container(key: String): Color {
         val spec = spec(key)
-        return if (isSystemInDarkTheme()) spec.containerDark else spec.containerLight
+        return if (isDarkTheme()) spec.containerDark else spec.containerLight
     }
+
+    @Composable
+    private fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
 }

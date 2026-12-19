@@ -1,4 +1,9 @@
 package com.pomni.app.ui.calendar
+import com.pomni.app.ui.description.VoiceNotePlayer
+import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.data.DescriptionCodec
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
@@ -93,6 +98,8 @@ fun CalendarScreen(
     onPlannedClick: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
     val dayFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
@@ -341,6 +348,7 @@ fun CalendarScreen(
             CalendarDetailDialog(
                 reminder = reminder,
                 photoStore = photoStore,
+                voiceNoteStore = voiceNoteStore,
                 onEditComment = {
                     detailReminderId = NO_REMINDER_ID
                     editingCommentReminderId = reminderId
@@ -599,6 +607,7 @@ private fun loadThumbnail(file: File): ImageBitmap? {
 private fun CalendarDetailDialog(
     reminder: Reminder,
     photoStore: PhotoStore,
+    voiceNoteStore: VoiceNoteStore,
     onEditComment: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -639,6 +648,29 @@ private fun CalendarDetailDialog(
                         relativePath = photoPath,
                         modifier = Modifier.testTag("calendar_detail_photo"),
                     )
+                }
+                val descBlocks = remember(reminder.description) {
+                    DescriptionCodec.decode(reminder.description)
+                }
+                if (descBlocks.isNotEmpty() || !reminder.descriptionVoicePath.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.description_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (descBlocks.isNotEmpty()) {
+                        DescriptionContent(
+                            blocks = descBlocks,
+                            modifier = Modifier.testTag("calendar_detail_description"),
+                        )
+                    }
+                    if (!reminder.descriptionVoicePath.isNullOrBlank()) {
+                        VoiceNotePlayer(
+                            relativePath = reminder.descriptionVoicePath,
+                            durationMs = reminder.descriptionVoiceDurationMs,
+                            voiceNoteStore = voiceNoteStore,
+                            modifier = Modifier.testTag("calendar_detail_voice"),
+                        )
+                    }
                 }
                 val comment = reminder.completionComment
                 Text(

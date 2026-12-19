@@ -1,4 +1,9 @@
 package com.pomni.app.ui.edit
+import com.pomni.app.ui.description.VoiceNotePlayer
+import com.pomni.app.ui.description.DescriptionEditorDialog
+import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.data.VoiceNoteStore
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -94,6 +99,9 @@ fun ReminderEditScreen(
     onDone: (saved: Boolean) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
+    var descriptionEditorOpen by rememberSaveable { mutableStateOf(false) }
 
     if (state.isLoading) {
         Scaffold(
@@ -226,6 +234,47 @@ fun ReminderEditScreen(
                         .fillMaxWidth()
                         .testTag("reminder_text_field"),
                 )
+
+                Text(text = stringResource(R.string.description_title), style = MaterialTheme.typography.titleSmall)
+                if (state.description.isEmpty() && state.descriptionVoicePath == null) {
+                    FormFieldButton(
+                        text = stringResource(R.string.description_add),
+                        onClick = { descriptionEditorOpen = true },
+                        modifier = Modifier.testTag("description_add_button"),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { descriptionEditorOpen = true }
+                            .padding(12.dp)
+                            .testTag("description_preview"),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (state.description.isNotEmpty()) {
+                            DescriptionContent(
+                                blocks = state.description,
+                                modifier = Modifier.testTag("description_preview_content"),
+                            )
+                        }
+                        if (state.descriptionVoicePath != null) {
+                            VoiceNotePlayer(
+                                relativePath = state.descriptionVoicePath,
+                                durationMs = state.descriptionVoiceDurationMs,
+                                voiceNoteStore = voiceNoteStore,
+                                modifier = Modifier.testTag("description_preview_voice"),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.description_edit),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("description_edit_button"),
+                        )
+                    }
+                }
 
                 Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
                 Row(
@@ -562,6 +611,19 @@ fun ReminderEditScreen(
         }
     }
 
+    if (descriptionEditorOpen) {
+        DescriptionEditorDialog(
+            initialBlocks = state.description,
+            initialVoicePath = state.descriptionVoicePath,
+            initialVoiceDurationMs = state.descriptionVoiceDurationMs,
+            onDismiss = { descriptionEditorOpen = false },
+            onSave = { blocks, voicePath, voiceDurationMs ->
+                viewModel.onDescriptionChange(blocks, voicePath, voiceDurationMs)
+                descriptionEditorOpen = false
+            },
+        )
+    }
+
     if (showDatePicker) {
         PomniDatePickerDialog(
             initialDate = selectedDate,
@@ -585,6 +647,7 @@ fun ReminderEditScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
+                        voiceNoteStore.delete(state.descriptionVoicePath)
                         viewModel.delete()
                     },
                     modifier = Modifier.testTag("delete_confirm_button"),

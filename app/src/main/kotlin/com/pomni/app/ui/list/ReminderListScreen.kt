@@ -71,11 +71,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
@@ -811,6 +813,36 @@ private fun ReminderListItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val hasDescription = !reminder.description.isNullOrBlank() ||
+                    !reminder.descriptionVoicePath.isNullOrBlank()
+                if (hasDescription) {
+                    val previewText = remember(reminder.description) {
+                        DescriptionCodec.decode(reminder.description)
+                            .firstOrNull { it.text.isNotBlank() }
+                            ?.text
+                    } ?: stringResource(R.string.description_voice_note)
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("description_indicator_${reminder.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_edit),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = previewText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

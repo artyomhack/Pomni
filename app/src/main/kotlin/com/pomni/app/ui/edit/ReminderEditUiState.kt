@@ -1,5 +1,6 @@
 package com.pomni.app.ui.edit
 
+import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
@@ -17,6 +18,9 @@ data class ReminderEditUiState(
     val topicId: Long? = null,
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
+    val description: List<DescriptionBlock> = emptyList(),
+    val descriptionVoicePath: String? = null,
+    val descriptionVoiceDurationMs: Long? = null,
     val topics: List<Topic> = emptyList(),
     val textError: FormError? = null,
     val dueAtError: FormError? = null,

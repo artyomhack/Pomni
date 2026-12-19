@@ -27,6 +27,9 @@ interface ReminderRepository {
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
         alarmEnabled: Boolean = false,
+        description: String? = null,
+        descriptionVoicePath: String? = null,
+        descriptionVoiceDurationMs: Long? = null,
     ): Long
 
     suspend fun updateReminder(reminder: Reminder)

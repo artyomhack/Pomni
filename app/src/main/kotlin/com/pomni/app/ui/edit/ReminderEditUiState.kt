@@ -23,4 +23,5 @@ data class ReminderEditUiState(
     val repeatDaysError: FormError? = null,
     val isSaved: Boolean = false,
     val isDeleted: Boolean = false,
+    val isLoading: Boolean = false,
 )

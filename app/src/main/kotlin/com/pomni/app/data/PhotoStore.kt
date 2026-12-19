@@ -20,6 +20,14 @@ class PhotoStore(private val context: Context) {
 
     fun fromRelativePath(path: String): File = File(context.filesDir, path)
 
+    /** Удаляет пустые файлы, оставшиеся после отменённой съёмки. */
+    fun deleteEmptyPhotos() {
+        File(context.filesDir, PHOTOS_DIR)
+            .listFiles()
+            ?.filter { it.isFile && it.length() == 0L }
+            ?.forEach { it.delete() }
+    }
+
     companion object {
         const val PHOTOS_DIR = "photos"
     }

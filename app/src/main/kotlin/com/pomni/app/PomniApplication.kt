@@ -23,6 +23,7 @@ class PomniApplication : Application() {
         container = AppContainer(this)
         applicationScope.launch {
             container.repository.ensureDefaultTopics()
+            container.photoStore.deleteEmptyPhotos()
         }
     }
 }

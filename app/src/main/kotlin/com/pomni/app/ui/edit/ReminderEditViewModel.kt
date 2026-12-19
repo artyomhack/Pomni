@@ -40,8 +40,13 @@ class ReminderEditViewModel(
             _uiState.value = ReminderEditUiState(topics = _uiState.value.topics)
             return
         }
+        _uiState.value = ReminderEditUiState(topics = _uiState.value.topics, isLoading = true)
         viewModelScope.launch {
-            val reminder = repository.getReminder(reminderId) ?: return@launch
+            val reminder = repository.getReminder(reminderId)
+            if (reminder == null) {
+                _uiState.update { it.copy(isLoading = false) }
+                return@launch
+            }
             loadedReminder = reminder
             loadedDueAtUtc = reminder.dueAtUtc
             _uiState.update { current ->
@@ -59,6 +64,7 @@ class ReminderEditViewModel(
                     repeatDaysError = null,
                     isSaved = false,
                     isDeleted = false,
+                    isLoading = false,
                 )
             }
         }

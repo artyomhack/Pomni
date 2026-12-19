@@ -1,6 +1,9 @@
 package com.pomni.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,12 +95,23 @@ private fun ReminderEditRoute(
                 initializer { ReminderEditViewModel(container.repository, container.clock) }
             },
         )
+        var started by remember { mutableStateOf(false) }
         LaunchedEffect(reminderId) {
             editViewModel.start(reminderId)
+            started = true
         }
-        ReminderEditScreen(
-            viewModel = editViewModel,
-            onDone = onDone,
-        )
+        if (started) {
+            ReminderEditScreen(
+                viewModel = editViewModel,
+                onDone = onDone,
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        }
     }
 }

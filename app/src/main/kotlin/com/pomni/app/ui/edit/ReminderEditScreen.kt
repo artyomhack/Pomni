@@ -116,6 +116,17 @@ fun ReminderEditScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var language by rememberSaveable { mutableStateOf(SpeechLanguage.RU) }
     var isRecognizing by remember { mutableStateOf(false) }
+    val speechErrorMessages = mapOf(
+        SpeechRecognizer.ERROR_NO_MATCH to stringResource(R.string.speech_error_no_match),
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT to stringResource(R.string.speech_error_timeout),
+        SpeechRecognizer.ERROR_NETWORK to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to stringResource(R.string.speech_error_permission),
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
+    )
+    val genericSpeechError = stringResource(R.string.speech_error_generic)
 
     val launchRecognition: () -> Unit = {
         if (!isRecognizing) {
@@ -126,9 +137,8 @@ fun ReminderEditScreen(
                     speechToText.recognize(language)
                         .onSuccess { text -> viewModel.onTranscribedText(text) }
                         .onFailure { error ->
-                            val message = context.getString(
-                                speechErrorRes((error as? SpeechRecognitionException)?.code),
-                            )
+                            val code = (error as? SpeechRecognitionException)?.code
+                            val message = speechErrorMessages[code] ?: genericSpeechError
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         }
                 } finally {
@@ -510,17 +520,6 @@ fun ReminderEditScreen(
 private fun languageLabelRes(language: SpeechLanguage): Int = when (language) {
     SpeechLanguage.RU -> R.string.language_ru
     SpeechLanguage.EN -> R.string.language_en
-}
-
-private fun speechErrorRes(code: Int?): Int = when (code) {
-    SpeechRecognizer.ERROR_NO_MATCH -> R.string.speech_error_no_match
-    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.speech_error_timeout
-    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> R.string.speech_error_network
-    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.speech_error_permission
-    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-        R.string.speech_error_language
-    SpeechRecognizer.ERROR_CLIENT -> R.string.speech_error_unavailable
-    else -> R.string.speech_error_generic
 }
 
 private fun errorRes(error: FormError): Int = when (error) {

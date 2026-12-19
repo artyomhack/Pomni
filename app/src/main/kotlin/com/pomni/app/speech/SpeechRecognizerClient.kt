@@ -9,6 +9,7 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,21 +64,28 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
             }
         }
 
-    override suspend fun ensureOfflineModel(language: SpeechLanguage): OfflineModelState =
-        withContext(Dispatchers.Main.immediate) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                return@withContext OfflineModelState.UNSUPPORTED
-            }
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            try {
-                checkOfflineModel(recognizer, language)
-            } catch (_: UnsupportedOperationException) {
-                OfflineModelState.UNSUPPORTED
-            } finally {
-                recognizer.destroy()
-            }
+    override suspend fun ensureOfflineModel(language: SpeechLanguage): OfflineModelState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return OfflineModelState.UNSUPPORTED
         }
+        return withContext(Dispatchers.Main.immediate) {
+            ensureOfflineModelOnApi33(language)
+        }
+    }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun ensureOfflineModelOnApi33(language: SpeechLanguage): OfflineModelState {
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        return try {
+            checkOfflineModel(recognizer, language)
+        } catch (_: UnsupportedOperationException) {
+            OfflineModelState.UNSUPPORTED
+        } finally {
+            recognizer.destroy()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun checkOfflineModel(
         recognizer: SpeechRecognizer,
         language: SpeechLanguage,

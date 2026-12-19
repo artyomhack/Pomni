@@ -74,6 +74,7 @@ import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
+import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.LocalDate
 import java.time.ZoneId
@@ -529,6 +530,8 @@ private fun ReminderListItem(
                     StatusPill(
                         label = stringResource(urgencyLabelRes(reminder.urgency)),
                         emphasized = reminder.urgency == Urgency.URGENT,
+                        containerColor = UrgencyColors.container(reminder.urgency),
+                        contentColor = UrgencyColors.content(reminder.urgency),
                     )
                     if (reminder.isCompleted) {
                         StatusPill(
@@ -581,9 +584,14 @@ private fun RecordingWaves(modifier: Modifier = Modifier, color: Color) {
 }
 
 @Composable
-private fun StatusPill(label: String, emphasized: Boolean) {
-    val container = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun StatusPill(
+    label: String,
+    emphasized: Boolean,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+) {
+    val container = containerColor ?: if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val content = contentColor ?: if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,

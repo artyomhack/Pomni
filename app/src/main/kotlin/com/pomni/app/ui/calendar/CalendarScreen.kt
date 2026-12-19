@@ -54,6 +54,7 @@ import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.dayLabelRes
+import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -374,7 +375,12 @@ private fun PlannedCalendarItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill(text = urgencyLabel, emphasized = reminder.urgency == Urgency.URGENT)
+                StatusPill(
+                    text = urgencyLabel,
+                    emphasized = reminder.urgency == Urgency.URGENT,
+                    containerColor = UrgencyColors.container(reminder.urgency),
+                    contentColor = UrgencyColors.content(reminder.urgency),
+                )
                 if (topicName != null) {
                     StatusPill(text = topicName, emphasized = false)
                 }
@@ -432,7 +438,12 @@ private fun CalendarItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill(text = urgencyLabel, emphasized = reminder.urgency == Urgency.URGENT)
+                StatusPill(
+                    text = urgencyLabel,
+                    emphasized = reminder.urgency == Urgency.URGENT,
+                    containerColor = UrgencyColors.container(reminder.urgency),
+                    contentColor = UrgencyColors.content(reminder.urgency),
+                )
                 if (topicName != null) {
                     StatusPill(text = topicName, emphasized = false)
                 }
@@ -468,9 +479,14 @@ private fun CalendarItem(
 }
 
 @Composable
-private fun StatusPill(text: String, emphasized: Boolean) {
-    val container = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun StatusPill(
+    text: String,
+    emphasized: Boolean,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+) {
+    val container = containerColor ?: if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val content = contentColor ?: if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,

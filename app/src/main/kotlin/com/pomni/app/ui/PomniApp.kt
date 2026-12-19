@@ -416,6 +416,7 @@ private fun ReminderEditRoute(
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
+                iconStore = container.topicIconStore,
                 onDone = onDone,
             )
         } else {

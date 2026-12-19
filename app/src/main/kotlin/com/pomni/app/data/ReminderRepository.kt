@@ -26,6 +26,7 @@ interface ReminderRepository {
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean = false,
     ): Long
 
     suspend fun updateReminder(reminder: Reminder)

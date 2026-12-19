@@ -324,34 +324,40 @@ class ReminderEditViewModelTest {
     }
 
     @Test
-    fun `new topic name creates topic and assigns it to reminder`() {
-        repository.nextCreatedTopicId = 77L
+    fun `alarm flag is saved on create`() {
         startNew()
         viewModel.onTextChange("X")
         viewModel.onDueAtChange(futureMillis)
-        viewModel.onNewTopicNameChange("  Работа  ")
+        viewModel.onAlarmChange(true)
         advance()
 
         viewModel.save()
         advance()
 
-        assertEquals(listOf("Работа"), repository.getOrCreateTopicCalls)
-        assertEquals(77L, repository.createCalls.single().topicId)
+        assertTrue(repository.createCalls.single().alarmEnabled)
     }
 
     @Test
-    fun `new topic name of spaces only does not create a topic`() {
+    fun `alarm flag defaults to false and is loaded on edit`() {
         startNew()
         viewModel.onTextChange("X")
         viewModel.onDueAtChange(futureMillis)
-        viewModel.onNewTopicNameChange("   ")
         advance()
-
         viewModel.save()
         advance()
+        assertFalse(repository.createCalls.single().alarmEnabled)
 
-        assertTrue(repository.getOrCreateTopicCalls.isEmpty())
-        assertNull(repository.createCalls.single().topicId)
+        val savedId = repository.currentReminders().single().id
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(savedId)
+        advance()
+        assertFalse(editing.uiState.value.alarmEnabled)
+
+        editing.onAlarmChange(true)
+        advance()
+        editing.save()
+        advance()
+        assertTrue(repository.currentReminders().single().alarmEnabled)
     }
 
     // --- К10. Валидация дней повтора ---

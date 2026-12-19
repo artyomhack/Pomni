@@ -31,6 +31,7 @@ class SchedulingReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean,
     ): Long {
         val id = delegate.createReminder(
             text = text,
@@ -40,6 +41,7 @@ class SchedulingReminderRepository(
             recurrence = recurrence,
             repeatDays = repeatDays,
             requirePhotoConfirmation = requirePhotoConfirmation,
+            alarmEnabled = alarmEnabled,
         )
         delegate.getReminder(id)?.let(scheduler::schedule)
         return id

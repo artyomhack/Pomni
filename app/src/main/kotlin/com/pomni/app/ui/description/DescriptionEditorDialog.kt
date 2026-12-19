@@ -1,14 +1,15 @@
 package com.pomni.app.ui.description
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.graphics.Color
+
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -102,6 +103,7 @@ fun DescriptionEditorDialog(
     var pendingFocusId by remember { mutableStateOf<Long?>(null) }
     val focusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
     val textSelections = remember { mutableStateMapOf<Long, TextRange>() }
+    val textLayouts = remember { mutableMapOf<Long, TextLayoutResult>() }
 
     var isRecording by remember { mutableStateOf(false) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
@@ -263,27 +265,41 @@ fun DescriptionEditorDialog(
         pendingFocusId = null
     }
 
-    // После отпускания Backspace на пустой строке переносим фокус на строку выше,
-    // чтобы курсор оказался в конце текста, который только что удаляли.
-    LaunchedEffect(deletionTick, deletionTargetId) {
-        val targetId = deletionTargetId ?: return@LaunchedEffect
+    // После отпускания Backspace на пустой строке убираем эту строку и переносим
+    // фокус на строку выше, чтобы курсор оказался в конце только что удалённого текста.
+    // Эффект привязан только к deletionTick: при повторном Backspace таймер перезапускается,
+    // а если строки выше не осталось (deletionTargetId == null) — просто возвращаем курсор.
+    LaunchedEffect(deletionTick) {
+        val sourceId = deletionSourceId ?: return@LaunchedEffect
+        val targetId = deletionTargetId
         delay(350)
-        val sourceId = deletionSourceId
-        val sourceStillEmpty = sourceId != null && blocks.any {
-            it.id == sourceId && (it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem) &&
-                it.block.text.isEmpty()
+        // Состояние удаления могли сбросить (пользователь начал печатать или перешёл в другое поле).
+        if (deletionSourceId != sourceId) return@LaunchedEffect
+        val isText: (EditableBlock) -> Boolean = {
+            it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
         }
-        if (sourceStillEmpty) {
-            blocks = blocks.filterNot { it.id == sourceId }
-        }
-        deletionTargetId = null
-        deletionSourceId = null
-        val targetExists = blocks.any { it.id == targetId }
-        if (targetExists) {
-            val targetText = blocks.firstOrNull { it.id == targetId }?.block?.text.orEmpty()
-            textSelections[targetId] = TextRange(targetText.length)
-            activeId = targetId
-            pendingFocusId = targetId
+        val sourceBlock = blocks.firstOrNull { it.id == sourceId }
+        val sourceStillEmpty = sourceBlock != null && isText(sourceBlock) && sourceBlock.block.text.isEmpty()
+        val focusStillOnSource = activeId == sourceId
+        val target = targetId?.let { id -> blocks.firstOrNull { it.id == id && isText(it) } }
+        when {
+            sourceStillEmpty && target != null && focusStillOnSource -> {
+                blocks = blocks.filterNot { it.id == sourceId }
+                deletionTargetId = null
+                deletionSourceId = null
+                focusTextBlock(target.id)
+            }
+            sourceStillEmpty && focusStillOnSource -> {
+                // Текстовой строки выше не осталось: пустую строку оставляем и показываем её курсор.
+                deletionTargetId = null
+                deletionSourceId = null
+                focusTextBlock(sourceId)
+            }
+            else -> {
+                // Не удаляем строку и не забираем фокус: пользователь уже редактирует в другом месте.
+                deletionTargetId = null
+                deletionSourceId = null
+            }
         }
     }
 
@@ -533,7 +549,7 @@ fun DescriptionEditorDialog(
                                             textDecoration = if (block.strike) TextDecoration.LineThrough else null,
                                         )
                                         val focusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
-                                        val isDeletionTarget = deletionTargetId == item.id
+                                        val caretColor = MaterialTheme.colorScheme.primary
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -541,122 +557,137 @@ fun DescriptionEditorDialog(
                                         ) {
                                             if (block is DescriptionBlock.ChecklistItem) {
                                                 key("checkbox-${item.id}") {
-                                                Checkbox(
-                                                    checked = block.checked,
-                                                    onCheckedChange = { checked ->
-                                                        blocks = blocks.map {
-                                                            if (it.id == item.id && it.block is DescriptionBlock.ChecklistItem) {
-                                                                it.copy(
-                                                                    block = (it.block as DescriptionBlock.ChecklistItem).copy(checked = checked),
-                                                                )
-                                                            } else {
-                                                                it
+                                                    Checkbox(
+                                                        checked = block.checked,
+                                                        onCheckedChange = { checked ->
+                                                            blocks = blocks.map {
+                                                                if (it.id == item.id && it.block is DescriptionBlock.ChecklistItem) {
+                                                                    it.copy(
+                                                                        block = (it.block as DescriptionBlock.ChecklistItem).copy(checked = checked),
+                                                                    )
+                                                                } else {
+                                                                    it
+                                                                }
                                                             }
-                                                        }
-                                                    },
-                                                    modifier = Modifier.testTag("description_checkbox_$index"),
-                                                )
+                                                        },
+                                                        modifier = Modifier.testTag("description_checkbox_$index"),
+                                                    )
                                                 }
                                             }
                                             key("field-${item.id}") {
-                                            if (isDeletionTarget) {
-                                                val caretText = buildAnnotatedString {
-                                                    append(block.text)
-                                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                                        append("▏")
-                                                    }
-                                                }
-                                                Text(
-                                                    text = caretText,
-                                                    style = textStyle,
+                                                BasicTextField(
+                                                    value = TextFieldValue(
+                                                        text = block.text,
+                                                        selection = textSelections[item.id] ?: TextRange(block.text.length),
+                                                    ),
+                                                    onValueChange = { newValue ->
+                                                        textSelections[item.id] = newValue.selection
+                                                        if (deletionSourceId == item.id && newValue.text.isNotEmpty()) {
+                                                            deletionTargetId = null
+                                                            deletionSourceId = null
+                                                        }
+                                                        val newText = newValue.text.replace('\n', ' ')
+                                                        if (newText != block.text) {
+                                                            blocks = blocks.map {
+                                                                if (it.id == item.id) {
+                                                                    val updated = when (val b = it.block) {
+                                                                        is DescriptionBlock.Paragraph -> b.copy(text = newText)
+                                                                        is DescriptionBlock.ChecklistItem -> b.copy(text = newText)
+                                                                        is DescriptionBlock.VoiceNote -> b
+                                                                    }
+                                                                    it.copy(block = updated)
+                                                                } else {
+                                                                    it
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    singleLine = true,
+                                                    textStyle = textStyle,
+                                                    cursorBrush = if (deletionSourceId == item.id) {
+                                                        SolidColor(Color.Transparent)
+                                                    } else {
+                                                        SolidColor(caretColor)
+                                                    },
+                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                    keyboardActions = KeyboardActions(onNext = { onEnterFrom(item) }),
+                                                    onTextLayout = { textLayouts[item.id] = it },
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .padding(vertical = 8.dp)
-                                                        .testTag("description_deletion_cursor_$index"),
-                                                )
-                                            } else {
-                                            BasicTextField(
-                                                value = TextFieldValue(
-                                                    text = block.text,
-                                                    selection = textSelections[item.id] ?: TextRange(block.text.length),
-                                                ),
-                                                onValueChange = { newValue ->
-                                                    textSelections[item.id] = newValue.selection
-                                                    val newText = newValue.text.replace('\n', ' ')
-                                                    if (newText != block.text) {
-                                                        blocks = blocks.map {
-                                                            if (it.id == item.id) {
-                                                                val updated = when (val b = it.block) {
-                                                                    is DescriptionBlock.Paragraph -> b.copy(text = newText)
-                                                                    is DescriptionBlock.ChecklistItem -> b.copy(text = newText)
-                                                                    is DescriptionBlock.VoiceNote -> b
+                                                        .focusRequester(focusRequester)
+                                                        .onFocusChanged { focusState ->
+                                                            if (focusState.isFocused) {
+                                                                if (activeId != item.id &&
+                                                                    deletionSourceId != null &&
+                                                                    item.id != deletionSourceId
+                                                                ) {
+                                                                    deletionTargetId = null
+                                                                    deletionSourceId = null
                                                                 }
-                                                                it.copy(block = updated)
-                                                            } else {
-                                                                it
+                                                                activeId = item.id
                                                             }
                                                         }
-                                                    }
-                                                },
-                                                singleLine = true,
-                                                textStyle = textStyle,
-                                                cursorBrush = if (deletionSourceId == item.id) {
-                                                    SolidColor(Color.Transparent)
-                                                } else {
-                                                    SolidColor(MaterialTheme.colorScheme.primary)
-                                                },
-                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                                keyboardActions = KeyboardActions(onNext = { onEnterFrom(item) }),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .focusRequester(focusRequester)
-                                                    .onFocusChanged { if (it.isFocused) activeId = item.id }
-                                                    .onPreviewKeyEvent { event ->
-                                                        if (event.type != KeyEventType.KeyDown) {
-                                                            false
-                                                        } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                                                            onEnterFrom(item)
-                                                            true
-                                                        } else if (event.key == Key.DirectionDown ||
-                                                            event.key == Key.DirectionUp
-                                                        ) {
-                                                            val currentIndex = blocks.indexOfFirst { it.id == item.id }
-                                                            val isText: (EditableBlock) -> Boolean = {
-                                                                it.block is DescriptionBlock.Paragraph ||
-                                                                    it.block is DescriptionBlock.ChecklistItem
-                                                            }
-                                                            val target = if (event.key == Key.DirectionDown) {
-                                                                blocks.drop(currentIndex + 1).firstOrNull(isText)
-                                                            } else {
-                                                                blocks.subList(0, currentIndex.coerceAtLeast(0))
-                                                                    .lastOrNull(isText)
-                                                            }
-                                                            if (target != null) {
-                                                                focusTextBlock(target.id)
+                                                        .onPreviewKeyEvent { event ->
+                                                            if (event.type != KeyEventType.KeyDown) {
+                                                                false
+                                                            } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                                                                onEnterFrom(item)
                                                                 true
+                                                            } else if (event.key == Key.DirectionDown ||
+                                                                event.key == Key.DirectionUp
+                                                            ) {
+                                                                val currentIndex = blocks.indexOfFirst { it.id == item.id }
+                                                                val isText: (EditableBlock) -> Boolean = {
+                                                                    it.block is DescriptionBlock.Paragraph ||
+                                                                        it.block is DescriptionBlock.ChecklistItem
+                                                                }
+                                                                val target = if (event.key == Key.DirectionDown) {
+                                                                    blocks.drop(currentIndex + 1).firstOrNull(isText)
+                                                                } else {
+                                                                    blocks.subList(0, currentIndex.coerceAtLeast(0))
+                                                                        .lastOrNull(isText)
+                                                                }
+                                                                if (target != null) {
+                                                                    focusTextBlock(target.id)
+                                                                    true
+                                                                } else {
+                                                                    false
+                                                                }
+                                                            } else if (event.key == Key.Backspace) {
+                                                                val liveText = blocks.firstOrNull { it.id == item.id }
+                                                                    ?.block?.text.orEmpty()
+                                                                val selection = textSelections[item.id]
+                                                                    ?: TextRange(liveText.length)
+                                                                if (selection.collapsed && selection.start == 0) {
+                                                                    deleteBackwardFrom(item.id)
+                                                                } else {
+                                                                    // Внутри строки и для выделения — штатное удаление
+                                                                    // BasicTextField (с повтором при удержании).
+                                                                    false
+                                                                }
                                                             } else {
                                                                 false
                                                             }
-                                                        } else if (event.key == Key.Backspace) {
-                                                            val liveText = blocks.firstOrNull { it.id == item.id }
-                                                                ?.block?.text.orEmpty()
-                                                            val selection = textSelections[item.id]
-                                                                ?: TextRange(liveText.length)
-                                                            if (selection.collapsed && selection.start == 0) {
-                                                                deleteBackwardFrom(item.id)
-                                                            } else {
-                                                                // Внутри строки и для выделения — штатное удаление
-                                                                // BasicTextField (с повтором при удержании).
-                                                                false
-                                                            }
-                                                        } else {
-                                                            false
                                                         }
-                                                    }
-                                                    .padding(vertical = 8.dp)
-                                                    .testTag("description_block_$index"),
-                                            )
-                                            }
+                                                        .padding(vertical = 8.dp)
+                                                        .drawWithContent {
+                                                            drawContent()
+                                                            if (deletionTargetId == item.id) {
+                                                                val layout = textLayouts[item.id]
+                                                                if (layout != null) {
+                                                                    val offset = block.text.length
+                                                                        .coerceIn(0, layout.layoutInput.text.length)
+                                                                    val caret = layout.getCursorRect(offset)
+                                                                    drawRect(
+                                                                        color = caretColor,
+                                                                        topLeft = Offset(caret.left, caret.top),
+                                                                        size = Size(2.dp.toPx(), caret.height),
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        .testTag("description_block_$index"),
+                                                )
                                             }
                                         }
                                     }

@@ -34,3 +34,6 @@ val Typography =
     )
     */
   )
+
+// T-2 design system (stub created by test-designer; implemented in T-2 stage 1)
+val PomniTypography: Typography get() = TODO("not implemented")

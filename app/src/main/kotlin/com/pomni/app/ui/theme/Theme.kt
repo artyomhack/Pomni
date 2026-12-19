@@ -18,7 +18,9 @@ package com.pomni.app.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -39,6 +41,11 @@ private val LightColorScheme = lightColorScheme(
     secondary = secondaryLight,
     tertiary = tertiaryLight
 )
+
+// T-2 design system (stubs created by test-designer; implemented in T-2 stage 1)
+val PomniLightColorScheme: ColorScheme get() = TODO("not implemented")
+val PomniDarkColorScheme: ColorScheme get() = TODO("not implemented")
+val PomniShapes: Shapes get() = TODO("not implemented")
 
 @Composable
 fun PomniTheme(

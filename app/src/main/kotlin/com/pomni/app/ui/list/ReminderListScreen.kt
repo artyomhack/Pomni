@@ -295,10 +295,10 @@ fun ReminderListScreen(
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                        checkedBorderColor = Color.Transparent,
                         uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         uncheckedTrackColor = MaterialTheme.colorScheme.surface,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = Color.Transparent,
                     ),
                     modifier = Modifier.testTag("show_completed_switch"),
                 )

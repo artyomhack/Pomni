@@ -1,4 +1,7 @@
 package com.pomni.app.ui.edit
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -175,13 +178,32 @@ fun ReminderEditScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
-            Text(
-                text = stringResource(
-                    if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
-                ),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
+                    ),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.reminderId != null) {
+                    IconButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier.testTag("delete_button"),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(R.string.delete),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -503,41 +525,37 @@ fun ReminderEditScreen(
                     Text(stringResource(R.string.alarm_label))
                 }
 
-                Button(
-                    onClick = { viewModel.save() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("save_button"),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
-                }
-
-                TextButton(
-                    onClick = { onDone(false) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cancel_button"),
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-
-                if (state.reminderId != null) {
-                    TextButton(
-                        onClick = { showDeleteDialog = true },
+                    Button(
+                        onClick = { onDone(false) },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("delete_button"),
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("cancel_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
-                        Text(stringResource(R.string.delete))
+                        Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Button(
+                        onClick = { viewModel.save() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("save_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

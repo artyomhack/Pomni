@@ -6,7 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -143,9 +146,25 @@ fun ZoomablePhotoView(
                 modifier = Modifier
                     .size(naturalWidth * fit, naturalHeight * fit)
                     .pointerInput(relativePath) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            offset = if (scale > 1f) offset + pan else Offset.Zero
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                val zoom = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                if (pressedCount >= 2 && (zoom != 1f || pan != Offset.Zero || scale > 1f)) {
+                                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                    scale = newScale
+                                    offset = if (newScale > 1f) offset + pan else Offset.Zero
+                                    event.changes.forEach { it.consume() }
+                                } else if (scale > 1f && pressedCount == 1 && pan != Offset.Zero) {
+                                    // Панорамируем только в увеличенном состоянии; при scale == 1
+                                    // не перехватываем жест — вертикальный скролл и pager должны работать.
+                                    offset += pan
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
                         }
                     }
                     .graphicsLayer {

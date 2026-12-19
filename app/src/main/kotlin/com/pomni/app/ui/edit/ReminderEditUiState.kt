@@ -23,6 +23,7 @@ data class ReminderEditUiState(
     val completionPhotos: List<String> = emptyList(),
     val originalCompletionPhotos: List<String> = emptyList(),
     val completionComment: String = "",
+    val calendarDateUtc: Long? = null,
     val topics: List<Topic> = emptyList(),
     val textError: FormError? = null,
     val dueAtError: FormError? = null,

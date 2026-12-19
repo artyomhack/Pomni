@@ -104,6 +104,7 @@ fun ReminderEditScreen(
     viewModel: ReminderEditViewModel,
     iconStore: TopicIconStorage,
     onDone: (saved: Boolean) -> Unit,
+    allowPastDates: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -741,6 +742,7 @@ fun ReminderEditScreen(
         PomniDatePickerDialog(
             initialDate = selectedDate,
             today = today,
+            allowPastDates = allowPastDates,
             onSelect = { day ->
                 selectedEpochDay = day.toEpochDay()
                 hasUserSelection = true

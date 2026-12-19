@@ -58,6 +58,7 @@ fun PomniDatePickerDialog(
     today: LocalDate,
     onSelect: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
+    allowPastDates: Boolean = false,
 ) {
     var displayedMonth by remember { mutableStateOf(YearMonth.from(initialDate)) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru")) }
@@ -129,7 +130,7 @@ fun PomniDatePickerDialog(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (day != null) {
-                                    val enabled = !day.isBefore(today)
+                                    val enabled = allowPastDates || !day.isBefore(today)
                                     val selected = day == initialDate
                                     val isToday = day == today
                                     Text(

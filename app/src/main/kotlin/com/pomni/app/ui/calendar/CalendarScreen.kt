@@ -31,9 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,7 +77,9 @@ import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.description.DescriptionContent
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -108,15 +108,9 @@ fun CalendarScreen(
     val topicById = remember(topics) { topics.associateBy { it.id } }
     var editingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var detailReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val photoSavedMessage = stringResource(R.string.calendar_photo_saved)
-    val photoSaveErrorMessage = stringResource(R.string.calendar_photo_save_error)
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = bottomBar,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -125,11 +119,31 @@ fun CalendarScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            Text(
-                text = stringResource(R.string.calendar_title),
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.calendar_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.month != java.time.YearMonth.from(state.today) || state.selectedDay != state.today) {
+                    TextButton(
+                        onClick = viewModel::goToToday,
+                        modifier = Modifier.testTag("calendar_today_button"),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calendar_today),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -384,12 +398,7 @@ fun CalendarScreen(
                     detailReminderId = NO_REMINDER_ID
                 },
                 onSavePhoto = { path ->
-                    scope.launch {
-                        val saved = photoStore.saveToGallery(path)
-                        snackbarHostState.showSnackbar(
-                            if (saved) photoSavedMessage else photoSaveErrorMessage,
-                        )
-                    }
+                    withContext(Dispatchers.IO) { photoStore.saveToGallery(path) }
                 },
                 onDismiss = { detailReminderId = NO_REMINDER_ID },
             )
@@ -615,7 +624,7 @@ internal fun CalendarDetailSheet(
     onEditComment: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSavePhoto: (String) -> Unit,
+    onSavePhoto: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -840,9 +849,15 @@ private fun DetailSectionCard(
 private fun DetailPhotoGallery(
     photoPaths: List<String>,
     photoStore: PhotoStore,
-    onSavePhoto: (String) -> Unit,
+    onSavePhoto: suspend (String) -> Boolean,
 ) {
     val pagerState = rememberPagerState(initialPage = 0) { photoPaths.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var saveResult by remember { mutableStateOf<Boolean?>(null) }
+    val savingLabel = stringResource(R.string.calendar_saving_photo)
+    val savedLabel = stringResource(R.string.calendar_photo_saved)
+    val saveErrorLabel = stringResource(R.string.calendar_photo_save_error)
     HorizontalPager(
         state = pagerState,
         pageSpacing = 8.dp,
@@ -859,12 +874,12 @@ private fun DetailPhotoGallery(
             ),
         )
     }
+    val currentPath = photoPaths.getOrElse(pagerState.currentPage) { photoPaths.first() }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val currentPath = photoPaths.getOrElse(pagerState.currentPage) { photoPaths.first() }
         Text(
             text = "${pagerState.currentPage + 1} / ${photoPaths.size}",
             style = MaterialTheme.typography.labelMedium,
@@ -874,16 +889,61 @@ private fun DetailPhotoGallery(
                 .testTag("calendar_detail_photo_counter"),
         )
         Button(
-            onClick = { onSavePhoto(currentPath) },
+            onClick = {
+                if (!saving) {
+                    val pathToSave = currentPath
+                    scope.launch {
+                        saving = true
+                        saveResult = null
+                        val ok = runCatching { onSavePhoto(pathToSave) }.getOrDefault(false)
+                        saving = false
+                        saveResult = ok
+                    }
+                }
+            },
+            enabled = !saving,
             modifier = Modifier.testTag("calendar_detail_save_photo"),
-            shape = MaterialTheme.shapes.medium,
+            shape = RoundedCornerShape(percent = 50),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                disabledContentColor = MaterialTheme.colorScheme.onPrimary,
             ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            Text(stringResource(R.string.calendar_detail_save_photo), style = MaterialTheme.typography.labelLarge)
+            if (saving) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .testTag("calendar_save_photo_progress"),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(savingLabel, style = MaterialTheme.typography.labelMedium)
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_download),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.calendar_detail_save_photo),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
+    }
+    val result = saveResult
+    if (result != null) {
+        Text(
+            text = if (result) "✓ $savedLabel" else saveErrorLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (result) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("calendar_photo_save_result"),
+        )
     }
 }
 

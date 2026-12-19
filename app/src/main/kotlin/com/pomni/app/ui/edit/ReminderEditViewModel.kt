@@ -32,10 +32,12 @@ class ReminderEditViewModel(
 
     private var loadedReminder: Reminder? = null
     private var loadedDueAtUtc: Long? = null
+    private var allowPastDue = false
     private var topicsJob: Job? = null
     private var saveJob: Job? = null
 
-    fun start(reminderId: Long?) {
+    fun start(reminderId: Long?, allowPastDue: Boolean = false) {
+        this.allowPastDue = allowPastDue
         topicsJob?.cancel()
         topicsJob = viewModelScope.launch {
             repository.observeTopics().collect { topics ->
@@ -76,6 +78,11 @@ class ReminderEditViewModel(
                     completionPhotos = reminder.resolvedCompletionPhotoPaths,
                     originalCompletionPhotos = reminder.resolvedCompletionPhotoPaths,
                     completionComment = reminder.completionComment.orEmpty(),
+                    calendarDateUtc = if (reminder.isCompleted) {
+                        reminder.completedAtUtc ?: reminder.dueAtUtc
+                    } else {
+                        reminder.dueAtUtc
+                    },
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -185,7 +192,7 @@ class ReminderEditViewModel(
         val dueAt = state.dueAtUtc
         val dueError = when {
             dueAt == null -> FormError.DUE_REQUIRED
-            dueAt <= now && loadedReminder?.isCompleted != true &&
+            dueAt <= now && !allowPastDue && loadedReminder?.isCompleted != true &&
                 (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
             else -> null
         }
@@ -213,6 +220,7 @@ class ReminderEditViewModel(
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
             val existingId = loadedReminder?.id
+            var savedCalendarDateUtc: Long? = due
             if (existingId == null) {
                 repository.createReminder(
                     text = current.text.trim(),
@@ -263,10 +271,22 @@ class ReminderEditViewModel(
                         } else {
                             fresh.completionComment
                         },
+                        // Если у выполненного изменили дату/время в форме — переносим запись
+                        // в календаре на выбранный день; иначе дата выполнения остаётся прежней.
+                        completedAtUtc = if (editingCompleted && due != loadedDueAtUtc) {
+                            due
+                        } else {
+                            fresh.completedAtUtc
+                        },
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated
                     loadedDueAtUtc = updated.dueAtUtc
+                    savedCalendarDateUtc = if (updated.isCompleted) {
+                        updated.completedAtUtc ?: updated.dueAtUtc
+                    } else {
+                        updated.dueAtUtc
+                    }
                 }
             }
             _uiState.update {
@@ -274,6 +294,7 @@ class ReminderEditViewModel(
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
+                    calendarDateUtc = savedCalendarDateUtc,
                     isSaved = true,
                 )
             }

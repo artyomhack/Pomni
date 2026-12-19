@@ -88,6 +88,7 @@ fun PomniApp(container: AppContainer) {
     var personalizationOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
+    var editFromCalendar by rememberSaveable { mutableStateOf(false) }
     var pendingVoiceText by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(AppTab.REMINDERS) }
 
@@ -140,6 +141,7 @@ fun PomniApp(container: AppContainer) {
                 pendingVoiceText = text
                 editReminderId = NO_REMINDER_ID
                 editSession += 1
+                editFromCalendar = false
                 tab = AppTab.REMINDERS
                 editOpen = true
             }
@@ -278,6 +280,7 @@ fun PomniApp(container: AppContainer) {
                         pendingVoiceText = ""
                         editReminderId = NO_REMINDER_ID
                         editSession += 1
+                        editFromCalendar = false
                         editOpen = true
                     },
                     onReminderClick = { id ->
@@ -285,6 +288,7 @@ fun PomniApp(container: AppContainer) {
                         pendingVoiceText = ""
                         editReminderId = id
                         editSession += 1
+                        editFromCalendar = false
                         editOpen = true
                     },
                     onPersonalizationClick = {
@@ -307,6 +311,7 @@ fun PomniApp(container: AppContainer) {
                         pendingVoiceText = ""
                         editReminderId = id
                         editSession += 1
+                        editFromCalendar = true
                         editOpen = true
                     },
                 )
@@ -321,7 +326,7 @@ fun PomniApp(container: AppContainer) {
     } else {
         BackHandler {
             editOpen = false
-            tab = AppTab.REMINDERS
+            tab = if (editFromCalendar) AppTab.CALENDAR else AppTab.REMINDERS
         }
         val session = editSession
         val reminderId = editReminderId.takeIf { it != NO_REMINDER_ID }
@@ -330,10 +335,20 @@ fun PomniApp(container: AppContainer) {
                 container = container,
                 reminderId = reminderId,
                 initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
-                onDone = { saved ->
+                allowPastDates = editFromCalendar,
+                onDone = { saved, calendarDateUtc ->
+                    val wasFromCalendar = editFromCalendar
                     editOpen = false
                     pendingVoiceText = ""
-                    tab = AppTab.REMINDERS
+                    editFromCalendar = false
+                    if (wasFromCalendar) {
+                        if (saved && calendarDateUtc != null) {
+                            calendarViewModel.goToDate(calendarDateUtc)
+                        }
+                        tab = AppTab.CALENDAR
+                    } else {
+                        tab = AppTab.REMINDERS
+                    }
                     if (saved) requestNotificationPermissionIfNeeded()
                 },
             )
@@ -403,7 +418,8 @@ private fun ReminderEditRoute(
     container: AppContainer,
     reminderId: Long?,
     initialText: String?,
-    onDone: (Boolean) -> Unit,
+    allowPastDates: Boolean,
+    onDone: (Boolean, Long?) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
         object : ViewModelStoreOwner {
@@ -420,8 +436,8 @@ private fun ReminderEditRoute(
             },
         )
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(reminderId, initialText) {
-            editViewModel.start(reminderId)
+        LaunchedEffect(reminderId, initialText, allowPastDates) {
+            editViewModel.start(reminderId, allowPastDue = allowPastDates)
             if (!initialText.isNullOrBlank()) {
                 editViewModel.onTranscribedText(initialText)
             }
@@ -431,7 +447,10 @@ private fun ReminderEditRoute(
             ReminderEditScreen(
                 viewModel = editViewModel,
                 iconStore = container.topicIconStore,
-                onDone = onDone,
+                allowPastDates = allowPastDates,
+                onDone = { saved ->
+                    onDone(saved, editViewModel.uiState.value.calendarDateUtc)
+                },
             )
         } else {
             Box(

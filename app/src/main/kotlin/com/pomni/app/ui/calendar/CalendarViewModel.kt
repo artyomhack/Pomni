@@ -70,6 +70,18 @@ class CalendarViewModel(
         ensureSelectedDayInMonth()
     }
 
+    fun goToToday() {
+        month.value = YearMonth.from(today)
+        selectedDay.value = today
+    }
+
+    /** Перевести календарь на локальный день указанного момента (например, после переноса даты формы). */
+    fun goToDate(utcMillis: Long) {
+        val date = Instant.ofEpochMilli(utcMillis).atZone(zone).toLocalDate()
+        month.value = YearMonth.from(date)
+        selectedDay.value = date
+    }
+
     fun updateCompletionComment(id: Long, comment: String?) {
         viewModelScope.launch {
             repository.updateCompletionComment(id, comment)

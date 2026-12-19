@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
@@ -211,13 +212,22 @@ fun ReminderEditScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FormFieldButton(
-                        text = selectedDate.format(dateFormatter),
-                        onClick = { showDatePicker = true },
+                    Box(
                         modifier = Modifier
                             .weight(1f)
+                            .height(96.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { showDatePicker = true }
                             .testTag("date_field"),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = selectedDate.format(dateFormatter),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     Row(
                         modifier = Modifier.testTag("time_wheels"),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -284,44 +294,43 @@ fun ReminderEditScreen(
                         modifier = Modifier.testTag("recurrence_selector"),
                     )
                     if (expanded) {
-                        Popup(
-                            alignment = Alignment.TopStart,
-                            offset = popupOffset,
+                        ModalBottomSheet(
                             onDismissRequest = { expanded = false },
-                            properties = PopupProperties(focusable = true),
+                            containerColor = MaterialTheme.colorScheme.surface,
                         ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surface,
-                                shadowElevation = 8.dp,
-                                modifier = Modifier.testTag("recurrence_popup"),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 24.dp)
+                                    .testTag("recurrence_popup"),
                             ) {
-                                Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.recurrence_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    )
-                                    Recurrence.entries.forEach { option ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("recurrence_option_${option.name.lowercase()}")
-                                                .clickable {
-                                                    viewModel.onRecurrenceChange(option)
-                                                    expanded = false
-                                                }
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = stringResource(recurrenceLabelRes(option)),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (state.recurrence == option) {
-                                                Text(stringResource(R.string.topic_color_check), style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = stringResource(R.string.recurrence_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                )
+                                Recurrence.entries.forEach { option ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("recurrence_option_${option.name.lowercase()}")
+                                            .clickable {
+                                                viewModel.onRecurrenceChange(option)
+                                                expanded = false
                                             }
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(recurrenceLabelRes(option)),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (state.recurrence == option) {
+                                            Text(
+                                                text = stringResource(R.string.topic_color_check),
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
                                         }
                                     }
                                 }

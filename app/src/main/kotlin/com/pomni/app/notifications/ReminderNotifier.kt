@@ -1,6 +1,8 @@
 package com.pomni.app.notifications
 
 import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -29,14 +31,39 @@ class ReminderNotifier(context: Context) {
             NotificationManager.IMPORTANCE_HIGH,
         )
         notificationManager.createNotificationChannel(channel)
+        val alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: android.provider.Settings.System.DEFAULT_NOTIFICATION_URI
+        val alarmAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val alarmChannel = NotificationChannel(
+            ALARM_CHANNEL_ID,
+            appContext.getString(R.string.notification_channel_alarms),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = appContext.getString(R.string.notification_channel_alarms)
+            setSound(alarmSound, alarmAttributes)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 500, 500, 500)
+        }
+        notificationManager.createNotificationChannel(alarmChannel)
     }
 
     @SuppressLint("MissingPermission")
     fun show(reminder: Reminder) {
         if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) return
         ensureChannel()
-        val notification = NotificationCompat.Builder(appContext, NOTIFICATION_CHANNEL_ID)
+        val channelId = if (reminder.alarmEnabled) ALARM_CHANNEL_ID else NOTIFICATION_CHANNEL_ID
+        val notification = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_notification)
+            .setCategory(
+                if (reminder.alarmEnabled) {
+                    NotificationCompat.CATEGORY_ALARM
+                } else {
+                    NotificationCompat.CATEGORY_REMINDER
+                },
+            )
             .setContentTitle(reminder.text)
             .setContentText(formatDueAt(reminder.dueAtUtc))
             .setContentIntent(contentIntent())

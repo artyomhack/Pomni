@@ -54,6 +54,9 @@ class ReminderEditViewModelSaveGuardTest {
             repeatDays: Set<DayOfWeek>,
             requirePhotoConfirmation: Boolean,
             alarmEnabled: Boolean,
+            description: String?,
+            descriptionVoicePath: String?,
+            descriptionVoiceDurationMs: Long?,
         ): Long {
             gate.await()
             return delegate.createReminder(
@@ -65,6 +68,9 @@ class ReminderEditViewModelSaveGuardTest {
                 repeatDays = repeatDays,
                 requirePhotoConfirmation = requirePhotoConfirmation,
                 alarmEnabled = alarmEnabled,
+                description = description,
+                descriptionVoicePath = descriptionVoicePath,
+                descriptionVoiceDurationMs = descriptionVoiceDurationMs,
             )
         }
     }

@@ -29,6 +29,9 @@ class FakeReminderRepository(
         val repeatDays: Set<DayOfWeek>,
         val requirePhotoConfirmation: Boolean,
         val alarmEnabled: Boolean = false,
+        val description: String? = null,
+        val descriptionVoicePath: String? = null,
+        val descriptionVoiceDurationMs: Long? = null,
     )
 
     private val reminders = MutableStateFlow<List<Reminder>>(emptyList())
@@ -81,8 +84,11 @@ class FakeReminderRepository(
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
         alarmEnabled: Boolean,
+        description: String?,
+        descriptionVoicePath: String?,
+        descriptionVoiceDurationMs: Long?,
     ): Long {
-        createCalls += CreateCall(text, dueAtUtc, urgency, topicId, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled)
+        createCalls += CreateCall(text, dueAtUtc, urgency, topicId, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, descriptionVoiceDurationMs)
         val id = nextReminderId++
         reminders.value = reminders.value + Reminder(
             id = id,
@@ -94,6 +100,9 @@ class FakeReminderRepository(
             repeatDays = repeatDays,
             requirePhotoConfirmation = requirePhotoConfirmation,
             alarmEnabled = alarmEnabled,
+            description = description,
+            descriptionVoicePath = descriptionVoicePath,
+            descriptionVoiceDurationMs = descriptionVoiceDurationMs,
             createdAtUtc = clock.millis(),
         )
         return id

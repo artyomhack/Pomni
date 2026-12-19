@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class RoomDatabaseV3Test {
+class RoomDatabaseV4Test {
 
     private lateinit var db: PomniDatabase
 
@@ -36,8 +36,8 @@ class RoomDatabaseV3Test {
     }
 
     @Test
-    fun `database version is 3`() {
-        assertEquals(3, db.openHelper.readableDatabase.version)
+    fun `database version is 4`() {
+        assertEquals(4, db.openHelper.readableDatabase.version)
     }
 
     @Test
@@ -100,5 +100,29 @@ class RoomDatabaseV3Test {
             Reminder(text = "Без будильника", dueAtUtc = 100, createdAtUtc = 1),
         )
         assertEquals(false, db.reminderDao().getById(defaultReminderId)!!.alarmEnabled)
+    }
+
+    @Test
+    fun `description fields round-trip including nulls`() = runBlocking {
+        val withDesc = db.reminderDao().insert(
+            Reminder(
+                text = "С описанием",
+                dueAtUtc = 100,
+                createdAtUtc = 1,
+                description = "P|0|0|0KLQ_Qs",
+                descriptionVoicePath = "voice_notes/a.m4a",
+                descriptionVoiceDurationMs = 5000L,
+            ),
+        )
+        val stored = db.reminderDao().getById(withDesc)!!
+        assertEquals("P|0|0|0KLQ_Qs", stored.description)
+        assertEquals("voice_notes/a.m4a", stored.descriptionVoicePath)
+        assertEquals(5000L, stored.descriptionVoiceDurationMs)
+
+        val plainId = db.reminderDao().insert(Reminder(text = "Без", dueAtUtc = 100, createdAtUtc = 1))
+        val plain = db.reminderDao().getById(plainId)!!
+        assertNull(plain.description)
+        assertNull(plain.descriptionVoicePath)
+        assertNull(plain.descriptionVoiceDurationMs)
     }
 }

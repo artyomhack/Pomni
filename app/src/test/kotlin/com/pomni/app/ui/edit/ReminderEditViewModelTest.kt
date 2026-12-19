@@ -128,17 +128,46 @@ class ReminderEditViewModelTest {
     // --- К3. Валидация даты ---
 
     @Test
-    fun `save without due date shows DUE_REQUIRED`() {
+    fun `new reminder defaults due date to now plus one minute and can be saved immediately`() {
         startNew()
         viewModel.onTextChange("Купить хлеб")
         advance()
 
+        assertEquals(nowMillis + 60_000L, state().dueAtUtc)
+
         viewModel.save()
         advance()
 
-        assertEquals(FormError.DUE_REQUIRED, state().dueAtError)
-        assertFalse(state().isSaved)
-        assertTrue(repository.createCalls.isEmpty())
+        assertTrue(state().isSaved)
+        assertNull(state().dueAtError)
+        assertEquals(nowMillis + 60_000L, repository.createCalls.single().dueAtUtc)
+    }
+
+    @Test
+    fun `description and voice fields are saved and loaded on edit`() {
+        startNew()
+        viewModel.onTextChange("С текстом")
+        val blocks = listOf(
+            com.pomni.app.data.DescriptionBlock.Paragraph("Жирный", bold = true),
+            com.pomni.app.data.DescriptionBlock.ChecklistItem("Пункт", checked = true, strike = true),
+        )
+        viewModel.onDescriptionChange(blocks, "voice_notes/a.m4a", 4200L)
+        advance()
+        viewModel.save()
+        advance()
+
+        val call = repository.createCalls.single()
+        assertTrue(call.description!!.isNotEmpty())
+        assertEquals("voice_notes/a.m4a", call.descriptionVoicePath)
+        assertEquals(4200L, call.descriptionVoiceDurationMs)
+
+        val savedId = repository.currentReminders().single().id
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(savedId)
+        advance()
+        assertEquals(blocks, editing.uiState.value.description)
+        assertEquals("voice_notes/a.m4a", editing.uiState.value.descriptionVoicePath)
+        assertEquals(4200L, editing.uiState.value.descriptionVoiceDurationMs)
     }
 
     @Test

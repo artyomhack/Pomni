@@ -72,9 +72,9 @@ fun CalendarScreen(
     photoStore: PhotoStore,
     topics: List<Topic>,
     bottomBar: @Composable () -> Unit = {},
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val zone = remember { ZoneId.systemDefault() }
     val dayFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
@@ -403,7 +403,7 @@ private fun loadThumbnail(file: File): ImageBitmap? {
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
-        while (maxSide / (sampleSize * 2) >= THUMBNAIL_MAX_SIDE_PX) {
+        while (maxSide / sampleSize > THUMBNAIL_MAX_SIDE_PX) {
             sampleSize *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }

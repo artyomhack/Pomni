@@ -134,7 +134,7 @@ fun ReminderEditScreen(
             scope.launch {
                 try {
                     runCatching { speechToText.ensureOfflineModel(language) }
-                    speechToText.recognize(language)
+                    speechToText.recognize(listOf(language))
                         .onSuccess { text -> viewModel.onTranscribedText(text) }
                         .onFailure { error ->
                             val code = (error as? SpeechRecognitionException)?.code

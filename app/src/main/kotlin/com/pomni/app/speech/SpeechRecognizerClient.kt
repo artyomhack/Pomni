@@ -3,8 +3,6 @@ package com.pomni.app.speech
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
-import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
@@ -18,51 +16,9 @@ import kotlin.coroutines.resume
 
 class SpeechRecognizerClient(private val context: Context) : SpeechToText {
 
-    override suspend fun recognize(language: SpeechLanguage): Result<String> =
-        withContext(Dispatchers.Main.immediate) {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            try {
-                suspendCancellableCoroutine { cont ->
-                    val listener = object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) = Unit
-                        override fun onBeginningOfSpeech() = Unit
-                        override fun onRmsChanged(rmsdB: Float) = Unit
-                        override fun onBufferReceived(buffer: ByteArray?) = Unit
-                        override fun onEndOfSpeech() = Unit
-                        override fun onPartialResults(partialResults: Bundle?) = Unit
-                        override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-                        override fun onError(error: Int) {
-                            if (cont.isActive) {
-                                cont.resume(Result.failure(SpeechRecognitionException(error)))
-                            }
-                        }
-
-                        override fun onResults(results: Bundle?) {
-                            if (!cont.isActive) return
-                            val text = results
-                                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                ?.firstOrNull()
-                            if (text != null) {
-                                cont.resume(Result.success(text))
-                            } else {
-                                cont.resume(
-                                    Result.failure(SpeechRecognitionException(SpeechRecognizer.ERROR_NO_MATCH)),
-                                )
-                            }
-                        }
-                    }
-                    recognizer.setRecognitionListener(listener)
-                    cont.invokeOnCancellation {
-                        recognizer.cancel()
-                        recognizer.destroy()
-                    }
-                    recognizer.startListening(recognizerIntent(language))
-                }
-            } finally {
-                recognizer.destroy()
-            }
-        }
+    override suspend fun recognize(languages: List<SpeechLanguage>): Result<String> {
+        TODO("not implemented")
+    }
 
     override suspend fun ensureOfflineModel(language: SpeechLanguage): OfflineModelState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -126,4 +82,8 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
+}
+
+internal fun buildRecognizerIntent(languages: List<SpeechLanguage>, sdkInt: Int): Intent {
+    TODO("not implemented")
 }

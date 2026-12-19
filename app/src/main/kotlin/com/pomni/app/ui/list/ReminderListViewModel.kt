@@ -34,9 +34,10 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         }
     }
 
-    fun completeWithPhoto(id: Long, photoPath: String) {
+    fun completeWithPhoto(id: Long, photoPath: String): Boolean {
         viewModelScope.launch {
             repository.completeReminder(id, photoPath)
         }
+        return false
     }
 }

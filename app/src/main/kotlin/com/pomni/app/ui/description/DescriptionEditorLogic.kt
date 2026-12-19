@@ -88,15 +88,16 @@ fun deleteBackwardInBlocks(
 }
 
 /**
- * Вставка нового блока после активного. При skipVoice=true новые текстовые строки
- * «проскакивают» идущие подряд голосовые блоки.
+ * Вставка нового блока после активного. По умолчанию строка вставляется сразу под активной
+ * (перед голосовыми блоками) — так курсор над голосовым позволяет сдвигать его ниже.
+ * При skipVoice=true новые строки «проскакивают» идущие подряд голосовые блоки.
  */
 fun insertBlockAfterActive(
     blocks: List<EditableBlock>,
     activeId: Long,
     newBlock: DescriptionBlock,
     newId: Long,
-    skipVoice: Boolean = true,
+    skipVoice: Boolean = false,
 ): Pair<List<EditableBlock>, Long> {
     val activeIndex = blocks.indexOfFirst { it.id == activeId }
     var insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
@@ -108,4 +109,57 @@ fun insertBlockAfterActive(
     val editable = EditableBlock(newId, newBlock)
     val updated = blocks.toMutableList().also { it.add(insertAt, editable) }
     return updated to newId
+}
+
+data class VoiceInsertResult(
+    val blocks: List<EditableBlock>,
+    val focusBlockId: Long,
+    val nextId: Long,
+)
+
+/**
+ * Вставка только что записанного голосового после активного блока.
+ * Пустая строка на месте активной заменяется голосовым, чтобы над записью
+ * не оставалось лишней пустой строки. Фокус переходит на ближайшую текстовую
+ * строку ниже голосовых (или создаётся новая).
+ */
+fun insertVoiceAfterActive(
+    blocks: List<EditableBlock>,
+    activeId: Long,
+    note: DescriptionBlock.VoiceNote,
+    nextId: Long,
+): VoiceInsertResult {
+    val activeIndex = blocks.indexOfFirst { it.id == activeId }
+    val activeBlock = blocks.getOrNull(activeIndex)?.block
+    val mutable = blocks.toMutableList()
+    val voice = EditableBlock(nextId, note)
+    var updatedNextId = nextId + 1
+    val insertedIndex = if (activeIndex >= 0 &&
+        activeBlock is DescriptionBlock.Paragraph &&
+        activeBlock.text.isEmpty()
+    ) {
+        mutable[activeIndex] = voice
+        activeIndex
+    } else {
+        var insertAt = if (activeIndex >= 0) activeIndex + 1 else mutable.size
+        while (insertAt < mutable.size && mutable[insertAt].block is DescriptionBlock.VoiceNote) {
+            insertAt++
+        }
+        mutable.add(insertAt, voice)
+        insertAt
+    }
+    var scan = insertedIndex + 1
+    while (scan < mutable.size && mutable[scan].block is DescriptionBlock.VoiceNote) {
+        scan++
+    }
+    val nextBlock = mutable.getOrNull(scan)
+    val focusId = if (nextBlock != null && isTextBlock(nextBlock.block)) {
+        nextBlock.id
+    } else {
+        val paragraph = EditableBlock(updatedNextId, DescriptionBlock.Paragraph(""))
+        updatedNextId++
+        mutable.add(scan, paragraph)
+        paragraph.id
+    }
+    return VoiceInsertResult(blocks = mutable, focusBlockId = focusId, nextId = updatedNextId)
 }

@@ -173,26 +173,10 @@ fun DescriptionEditorDialog(
     }
 
     fun addVoiceAfterActive(note: DescriptionBlock.VoiceNote) {
-        val activeIndex = blocks.indexOfFirst { it.id == activeId }
-        var insertAt = if (activeIndex >= 0) activeIndex + 1 else blocks.size
-        while (insertAt < blocks.size && blocks[insertAt].block is DescriptionBlock.VoiceNote) {
-            insertAt++
-        }
-        val editable = EditableBlock(nextId++, note)
-        blocks = blocks.toMutableList().also { it.add(insertAt, editable) }
-        val isText: (EditableBlock) -> Boolean = {
-            it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
-        }
-        val nextBlock = blocks.getOrNull(insertAt + 1)
-        if (nextBlock != null && isText(nextBlock)) {
-            activeId = nextBlock.id
-            pendingFocusId = nextBlock.id
-        } else {
-            val paragraph = EditableBlock(nextId++, DescriptionBlock.Paragraph(""))
-            blocks = blocks.toMutableList().also { it.add(insertAt + 1, paragraph) }
-            activeId = paragraph.id
-            pendingFocusId = paragraph.id
-        }
+        val result = insertVoiceAfterActive(blocks, activeId, note, nextId)
+        blocks = result.blocks
+        nextId = result.nextId
+        focusTextBlock(result.focusBlockId)
     }
 
     fun textTargetId(): Long? {
@@ -663,6 +647,21 @@ fun DescriptionEditorDialog(
                                                                 }
                                                                 if (target != null) {
                                                                     focusTextBlock(target.id)
+                                                                    true
+                                                                } else if (event.key == Key.DirectionUp &&
+                                                                    currentIndex > 0 &&
+                                                                    blocks.subList(0, currentIndex).all {
+                                                                        it.block is DescriptionBlock.VoiceNote
+                                                                    }
+                                                                ) {
+                                                                    // Голосовые в начале описания: создаём строку над ними,
+                                                                    // чтобы курсором перед ГС можно было сдвинуть запись ниже.
+                                                                    val paragraph = EditableBlock(
+                                                                        nextId++,
+                                                                        DescriptionBlock.Paragraph(""),
+                                                                    )
+                                                                    blocks = listOf(paragraph) + blocks
+                                                                    focusTextBlock(paragraph.id)
                                                                     true
                                                                 } else {
                                                                     false

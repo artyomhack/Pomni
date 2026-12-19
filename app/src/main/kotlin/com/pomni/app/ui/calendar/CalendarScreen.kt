@@ -1,4 +1,9 @@
 package com.pomni.app.ui.calendar
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -498,7 +503,8 @@ private fun CalendarItem(
                     relativePath = photoPath,
                 )
             }
-            reminder.completionComment?.let { comment ->
+            val comment = reminder.completionComment
+            if (!comment.isNullOrBlank()) {
                 Text(
                     text = comment,
                     style = MaterialTheme.typography.bodyMedium,
@@ -506,17 +512,25 @@ private fun CalendarItem(
                     modifier = Modifier.testTag("comment_text_${reminder.id}"),
                 )
             }
-            Text(
-                text = stringResource(R.string.comment_edit_action),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+            TextButton(
+                onClick = onEditComment,
                 modifier = Modifier
                     .testTag("comment_edit_button_${reminder.id}")
-                    .semantics { contentDescription = commentDescription }
-                    .minimumInteractiveComponentSize()
-                    .clickable(onClick = onEditComment)
-                    .padding(vertical = 6.dp),
-            )
+                    .semantics { contentDescription = commentDescription },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(
+                        if (comment.isNullOrBlank()) R.string.comment_add else R.string.comment_edit,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
     }
 }
@@ -628,20 +642,53 @@ private fun CalendarDetailDialog(
                 }
                 val comment = reminder.completionComment
                 Text(
-                    text = comment ?: stringResource(R.string.calendar_detail_no_comment),
+                    text = stringResource(R.string.comment_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = if (comment.isNullOrBlank()) {
+                        stringResource(R.string.comment_empty_hint)
+                    } else {
+                        comment
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (comment == null) {
+                    color = if (comment.isNullOrBlank()) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.testTag("calendar_detail_comment"),
                 )
-                TextButton(
+                Button(
                     onClick = onEditComment,
-                    modifier = Modifier.testTag("calendar_detail_edit_comment"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("calendar_detail_edit_comment"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = if (comment.isNullOrBlank()) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
                 ) {
-                    Text(stringResource(R.string.comment_edit_action))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (comment.isNullOrBlank()) R.string.comment_add else R.string.comment_edit,
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }

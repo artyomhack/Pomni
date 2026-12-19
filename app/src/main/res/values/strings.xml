@@ -109,6 +109,8 @@
     <string name="comment_save">Сохранить</string>
     <string name="comment_edit">Редактировать комментарий</string>
     <string name="comment_edit_action">Комментарий</string>
+    <string name="comment_add">Добавить комментарий</string>
+    <string name="comment_empty_hint">Пока нет комментария — добавьте планы или заметку к выполнению</string>
 
     <!-- T-4: персонализация тематик -->
     <string name="personalization_title">Персонализация</string>

@@ -2,7 +2,6 @@ package com.pomni.app.ui.list
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -59,7 +58,6 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
-import com.pomni.app.speech.SpeechRecognitionException
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
@@ -80,28 +78,16 @@ fun ReminderListScreen(
     topics: List<Topic>,
     canScheduleExact: Boolean,
     notificationsEnabled: Boolean,
+    snackbarHostState: SnackbarHostState,
     onRequestExactAlarmPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
-    onVoiceResult: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val topicNames = remember(topics) { topics.associate { it.id to it.name } }
-    val snackbarHostState = remember { SnackbarHostState() }
-    val speechErrorMessages = mapOf(
-        SpeechRecognizer.ERROR_NO_MATCH to stringResource(R.string.speech_error_no_match),
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT to stringResource(R.string.speech_error_timeout),
-        SpeechRecognizer.ERROR_NETWORK to stringResource(R.string.speech_error_network),
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT to stringResource(R.string.speech_error_network),
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to stringResource(R.string.speech_error_permission),
-        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED to stringResource(R.string.speech_error_language),
-        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to stringResource(R.string.speech_error_language),
-        SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
-    )
-    val genericSpeechError = stringResource(R.string.speech_error_generic)
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -120,24 +106,6 @@ fun ReminderListScreen(
             } else {
                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-        }
-    }
-
-    LaunchedEffect(voiceState.resultText) {
-        val text = voiceState.resultText
-        if (text != null) {
-            voiceViewModel.consumeResult()
-            onVoiceResult(text)
-        }
-    }
-
-    LaunchedEffect(voiceState.hasError) {
-        if (voiceState.hasError) {
-            val message = speechErrorMessages[voiceState.errorCode] ?: genericSpeechError
-            // Сначала показываем сообщение (оно приостанавливает эффект), потом сбрасываем ошибку:
-            // иначе смена ключа LaunchedEffect отменила бы показ Snackbar.
-            snackbarHostState.showSnackbar(message)
-            voiceViewModel.consumeError()
         }
     }
 

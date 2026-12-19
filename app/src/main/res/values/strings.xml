@@ -46,6 +46,7 @@
     <string name="due_field_label">Дата и время</string>
     <string name="date_strip_more">Дальше</string>
     <string name="topic_clear_symbol">×</string>
+    <string name="topic_clear">Очистить тему</string>
     <string name="due_field_placeholder">выберите дату и время</string>
     <string name="due_error_required">Выберите дату и время</string>
     <string name="due_error_in_past">Дата и время уже прошли</string>

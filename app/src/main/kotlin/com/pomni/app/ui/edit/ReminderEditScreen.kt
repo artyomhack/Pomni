@@ -38,10 +38,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
@@ -66,6 +70,7 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -106,11 +111,35 @@ fun ReminderEditScreen(
 
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
-    val defaultInitial = remember { firstAllowedSlot(Clock.systemDefaultZone().millis(), zone) }
-    val defaultZoned = remember { Instant.ofEpochMilli(defaultInitial).atZone(zone) }
+    // Подсказка даты/времени для нового напоминания: ближайший будущий слот. Сам dueAtUtc
+    // остаётся null до первого тапа по ленте (DUE_REQUIRED), а выбор пользователя хранится
+    // в saveable-состоянии, чтобы пережить пересоздание Activity.
+    val defaultZoned = remember {
+        Instant.ofEpochMilli(firstAllowedSlot(Clock.systemDefaultZone().millis(), zone)).atZone(zone)
+    }
     val selectedZoned = state.dueAtUtc?.let { Instant.ofEpochMilli(it).atZone(zone) }
-    val selectedDate = selectedZoned?.toLocalDate() ?: defaultZoned.toLocalDate()
-    val selectedTime = selectedZoned?.toLocalTime() ?: defaultZoned.toLocalTime()
+    val initialDate = selectedZoned?.toLocalDate() ?: defaultZoned.toLocalDate()
+    val initialTime = selectedZoned?.toLocalTime() ?: defaultZoned.toLocalTime()
+
+    var selectedEpochDay by rememberSaveable { mutableLongStateOf(initialDate.toEpochDay()) }
+    var selectedMinuteOfDay by rememberSaveable {
+        mutableIntStateOf(initialTime.hour * 60 + initialTime.minute)
+    }
+    var hasUserSelection by rememberSaveable { mutableStateOf(false) }
+    val selectedDate = remember(selectedEpochDay) { LocalDate.ofEpochDay(selectedEpochDay) }
+    val selectedTime = remember(selectedMinuteOfDay) {
+        LocalTime.of(selectedMinuteOfDay / 60, selectedMinuteOfDay % 60)
+    }
+    // После пересоздания Activity форма получает новый ViewModel: возвращаем в него
+    // сохранённый выбор пользователя, когда загрузка (для существующего напоминания) завершена.
+    LaunchedEffect(state.isLoading) {
+        if (!state.isLoading && hasUserSelection) {
+            val restored = dueAtMillis(selectedDate, selectedTime, zone)
+            if (state.dueAtUtc != restored) {
+                viewModel.onDueAtChange(restored)
+            }
+        }
+    }
 
     var extraStripDays by rememberSaveable { mutableIntStateOf(0) }
     val baseStrip = remember(today, selectedDate) { initialDateStrip(today, selectedDate) }
@@ -130,6 +159,7 @@ fun ReminderEditScreen(
 
     val textFieldLabel = "${stringResource(R.string.text_field_label)} ${stringResource(R.string.required_mark)}"
     val dueFieldLabel = "${stringResource(R.string.due_field_label)} ${stringResource(R.string.required_mark)}"
+    val topicClearDescription = stringResource(R.string.topic_clear)
     val chipColors = FilterChipDefaults.filterChipColors(
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -188,7 +218,11 @@ fun ReminderEditScreen(
                         val selected = day == selectedDate
                         PillCard(
                             selected = selected,
-                            onClick = { viewModel.onDueAtChange(dueAtMillis(day, selectedTime, zone)) },
+                            onClick = {
+                                selectedEpochDay = day.toEpochDay()
+                                hasUserSelection = true
+                                viewModel.onDueAtChange(dueAtMillis(day, selectedTime, zone))
+                            },
                             modifier = Modifier.testTag("date_strip_day_${dayTagFormatter.format(day)}"),
                         ) {
                             Text(
@@ -232,7 +266,11 @@ fun ReminderEditScreen(
                         val selected = slot == selectedTime
                         PillCard(
                             selected = selected,
-                            onClick = { viewModel.onDueAtChange(dueAtMillis(selectedDate, slot, zone)) },
+                            onClick = {
+                                selectedMinuteOfDay = slot.hour * 60 + slot.minute
+                                hasUserSelection = true
+                                viewModel.onDueAtChange(dueAtMillis(selectedDate, slot, zone))
+                            },
                             modifier = Modifier.testTag("time_slot_${slotTagFormatter.format(slot)}"),
                         ) {
                             Text(
@@ -352,6 +390,8 @@ fun ReminderEditScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .testTag("topic_clear_button")
+                                .semantics { contentDescription = topicClearDescription }
+                                .minimumInteractiveComponentSize()
                                 .clickable { viewModel.onTopicSelect(null) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )

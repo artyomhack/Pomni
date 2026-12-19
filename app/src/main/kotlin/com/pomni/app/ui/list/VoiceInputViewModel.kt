@@ -6,6 +6,7 @@ import com.pomni.app.speech.SpeechLanguage
 import com.pomni.app.speech.SpeechRecognitionException
 import com.pomni.app.speech.SpeechToText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,11 +26,12 @@ class VoiceInputViewModel(private val speechToText: SpeechToText) : ViewModel() 
     val uiState: StateFlow<VoiceInputUiState> = _uiState.asStateFlow()
 
     private var offlineModelsRequested = false
+    private var recognizeJob: Job? = null
 
     fun recognize(languages: List<SpeechLanguage> = SpeechLanguage.entries) {
         if (_uiState.value.isRecognizing) return
         _uiState.update { it.copy(isRecognizing = true) }
-        viewModelScope.launch {
+        recognizeJob = viewModelScope.launch {
             try {
                 speechToText.recognize(languages).fold(
                     onSuccess = { text ->
@@ -67,6 +69,7 @@ class VoiceInputViewModel(private val speechToText: SpeechToText) : ViewModel() 
                     },
                 )
             } catch (e: CancellationException) {
+                _uiState.update { it.copy(isRecognizing = false, resultText = null) }
                 throw e
             } catch (_: Exception) {
                 _uiState.update {
@@ -80,6 +83,19 @@ class VoiceInputViewModel(private val speechToText: SpeechToText) : ViewModel() 
             } finally {
                 _uiState.update { it.copy(isRecognizing = false) }
             }
+        }
+    }
+
+    fun cancelRecognition() {
+        recognizeJob?.cancel()
+        recognizeJob = null
+        _uiState.update {
+            it.copy(
+                isRecognizing = false,
+                resultText = null,
+                hasError = false,
+                errorCode = null,
+            )
         }
     }
 

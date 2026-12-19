@@ -122,12 +122,12 @@ fun DescriptionEditorDialog(
         val isText: (EditableBlock) -> Boolean = {
             it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
         }
-        val target = blocks.getOrNull(activeIndex)?.takeIf(isText)
-            ?: blocks.subList(0, insertAt).lastOrNull(isText)
-            ?: blocks.drop(insertAt + 1).firstOrNull(isText)
-        if (target != null) {
-            activeId = target.id
-            pendingFocusId = target.id
+        // Курсор переходит на строку ниже голосового (существующую или новую),
+        // чтобы можно было сразу продолжать текст и применять стили.
+        val nextBlock = blocks.getOrNull(insertAt + 1)
+        if (nextBlock != null && isText(nextBlock)) {
+            activeId = nextBlock.id
+            pendingFocusId = nextBlock.id
         } else {
             val paragraph = EditableBlock(nextId++, DescriptionBlock.Paragraph(""))
             blocks = blocks.toMutableList().also { it.add(insertAt + 1, paragraph) }
@@ -430,9 +430,25 @@ fun DescriptionEditorDialog(
                                             )
                                             TextButton(
                                                 onClick = {
-                                                    blocks = blocks.filterNot { it.id == item.id }
-                                                    if (activeId == item.id) {
-                                                        activeId = blocks.firstOrNull()?.id ?: 0L
+                                                    val removeIndex = blocks.indexOfFirst { it.id == item.id }
+                                                    val remaining = blocks.filterNot { it.id == item.id }
+                                                    blocks = remaining
+                                                    val previousText = remaining.subList(0, removeIndex.coerceIn(0, remaining.size))
+                                                        .lastOrNull {
+                                                            it.block is DescriptionBlock.Paragraph ||
+                                                                it.block is DescriptionBlock.ChecklistItem
+                                                        }
+                                                    val nextText = remaining.drop(removeIndex.coerceIn(0, remaining.size))
+                                                        .firstOrNull {
+                                                            it.block is DescriptionBlock.Paragraph ||
+                                                                it.block is DescriptionBlock.ChecklistItem
+                                                        }
+                                                    val target = previousText ?: nextText
+                                                    if (target != null) {
+                                                        activeId = target.id
+                                                        pendingFocusId = target.id
+                                                    } else {
+                                                        activeId = remaining.firstOrNull()?.id ?: 0L
                                                     }
                                                 },
                                                 modifier = Modifier.testTag("description_voice_delete_${item.id}"),
@@ -496,11 +512,26 @@ fun DescriptionEditorDialog(
                                                     .focusRequester(focusRequester)
                                                     .onFocusChanged { if (it.isFocused) activeId = item.id }
                                                     .onPreviewKeyEvent { event ->
-                                                        if (event.type == KeyEventType.KeyDown &&
-                                                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                                                        ) {
+                                                        if (event.type != KeyEventType.KeyDown) {
+                                                            false
+                                                        } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
                                                             onEnterFrom(item)
                                                             true
+                                                        } else if (event.key == Key.Backspace && block.text.isEmpty()) {
+                                                            val currentIndex = blocks.indexOfFirst { it.id == item.id }
+                                                            val previousText = blocks.subList(0, currentIndex.coerceAtLeast(0))
+                                                                .lastOrNull {
+                                                                    it.block is DescriptionBlock.Paragraph ||
+                                                                        it.block is DescriptionBlock.ChecklistItem
+                                                                }
+                                                            if (previousText != null) {
+                                                                blocks = blocks.filterNot { it.id == item.id }
+                                                                activeId = previousText.id
+                                                                pendingFocusId = previousText.id
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
                                                         } else {
                                                             false
                                                         }

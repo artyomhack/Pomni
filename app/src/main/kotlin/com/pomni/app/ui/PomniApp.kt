@@ -6,12 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -42,10 +45,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pomni.app.AppContainer
+import com.pomni.app.R
 import com.pomni.app.ui.edit.ReminderEditScreen
 import com.pomni.app.ui.edit.ReminderEditViewModel
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
+import com.pomni.app.ui.list.VoiceInputViewModel
 import kotlinx.coroutines.launch
 
 private const val NO_REMINDER_ID = 0L
@@ -59,6 +64,54 @@ fun PomniApp(container: AppContainer) {
     var editOpen by rememberSaveable { mutableStateOf(false) }
     var editReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
+    var pendingVoiceText by rememberSaveable { mutableStateOf("") }
+
+    val voiceViewModel: VoiceInputViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { VoiceInputViewModel(container.speechToText) }
+        },
+    )
+    val voiceState by voiceViewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val voiceErrorMessages = mapOf(
+        SpeechRecognizer.ERROR_NO_MATCH to stringResource(R.string.speech_error_no_match),
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT to stringResource(R.string.speech_error_timeout),
+        SpeechRecognizer.ERROR_NETWORK to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT to stringResource(R.string.speech_error_network),
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to stringResource(R.string.speech_error_permission),
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to stringResource(R.string.speech_error_language),
+        SpeechRecognizer.ERROR_CLIENT to stringResource(R.string.speech_error_unavailable),
+    )
+    val genericVoiceError = stringResource(R.string.speech_error_generic)
+    LaunchedEffect(Unit) {
+        voiceViewModel.prepareOfflineModels()
+    }
+    // Результат и ошибка голоса обрабатываются здесь, а не в ReminderListScreen: голосовая VM
+    // живёт на уровне Activity и переживает открытие формы. Результат, пришедший при уже открытой
+    // форме, не должен открывать вторую форму задним числом.
+    LaunchedEffect(voiceState.resultText, editOpen) {
+        val text = voiceState.resultText
+        if (text != null) {
+            voiceViewModel.consumeResult()
+            if (!editOpen) {
+                pendingVoiceText = text
+                editReminderId = NO_REMINDER_ID
+                editSession += 1
+                editOpen = true
+            }
+        }
+    }
+    LaunchedEffect(voiceState.hasError, editOpen) {
+        if (voiceState.hasError) {
+            val code = voiceState.errorCode
+            voiceViewModel.consumeError()
+            if (!editOpen) {
+                val message = voiceErrorMessages[code] ?: genericVoiceError
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        }
+    }
 
     var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExact()) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
@@ -126,18 +179,24 @@ fun PomniApp(container: AppContainer) {
         val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
         ReminderListScreen(
             viewModel = listViewModel,
+            voiceViewModel = voiceViewModel,
             photoStore = container.photoStore,
             topics = topics,
             canScheduleExact = canScheduleExact,
             notificationsEnabled = notificationsEnabled,
+            snackbarHostState = snackbarHostState,
             onRequestExactAlarmPermission = openExactAlarmSettings,
             onOpenNotificationSettings = openNotificationSettings,
             onAddClick = {
+                voiceViewModel.cancelRecognition()
+                pendingVoiceText = ""
                 editReminderId = NO_REMINDER_ID
                 editSession += 1
                 editOpen = true
             },
             onReminderClick = { id ->
+                voiceViewModel.cancelRecognition()
+                pendingVoiceText = ""
                 editReminderId = id
                 editSession += 1
                 editOpen = true
@@ -151,8 +210,10 @@ fun PomniApp(container: AppContainer) {
             ReminderEditRoute(
                 container = container,
                 reminderId = reminderId,
+                initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
                 onDone = { saved ->
                     editOpen = false
+                    pendingVoiceText = ""
                     if (saved) requestNotificationPermissionIfNeeded()
                 },
             )
@@ -167,6 +228,7 @@ private fun areNotificationsEnabled(context: Context): Boolean =
 private fun ReminderEditRoute(
     container: AppContainer,
     reminderId: Long?,
+    initialText: String?,
     onDone: (Boolean) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
@@ -184,14 +246,16 @@ private fun ReminderEditRoute(
             },
         )
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(reminderId) {
+        LaunchedEffect(reminderId, initialText) {
             editViewModel.start(reminderId)
+            if (!initialText.isNullOrBlank()) {
+                editViewModel.onTranscribedText(initialText)
+            }
             started = true
         }
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
-                speechToText = container.speechToText,
                 onDone = onDone,
             )
         } else {

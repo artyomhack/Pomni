@@ -16,10 +16,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
+// Android 14 (API 34) introduced automatic language detection and switching for SpeechRecognizer.
+private const val API_LANGUAGE_DETECTION_SWITCH = 34
+private const val MAX_LANGUAGE_SWITCHES = 1
+
 class SpeechRecognizerClient(private val context: Context) : SpeechToText {
 
-    override suspend fun recognize(language: SpeechLanguage): Result<String> =
-        withContext(Dispatchers.Main.immediate) {
+    override suspend fun recognize(languages: List<SpeechLanguage>): Result<String> {
+        require(languages.isNotEmpty()) { "languages must not be empty" }
+        return withContext(Dispatchers.Main.immediate) {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
             try {
                 suspendCancellableCoroutine { cont ->
@@ -57,12 +62,13 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
                         recognizer.cancel()
                         recognizer.destroy()
                     }
-                    recognizer.startListening(recognizerIntent(language))
+                    recognizer.startListening(buildRecognizerIntent(languages, Build.VERSION.SDK_INT))
                 }
             } finally {
                 recognizer.destroy()
             }
         }
+    }
 
     override suspend fun ensureOfflineModel(language: SpeechLanguage): OfflineModelState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -90,7 +96,7 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
         recognizer: SpeechRecognizer,
         language: SpeechLanguage,
     ): OfflineModelState = suspendCancellableCoroutine { cont ->
-        val intent = recognizerIntent(language)
+        val intent = buildRecognizerIntent(listOf(language), Build.VERSION.SDK_INT)
         recognizer.checkRecognitionSupport(
             intent,
             ContextCompat.getMainExecutor(context),
@@ -119,11 +125,21 @@ class SpeechRecognizerClient(private val context: Context) : SpeechToText {
             },
         )
     }
+}
 
-    private fun recognizerIntent(language: SpeechLanguage): Intent =
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+internal fun buildRecognizerIntent(languages: List<SpeechLanguage>, sdkInt: Int): Intent {
+    require(languages.isNotEmpty()) { "languages must not be empty" }
+    val tags = languages.map { it.localeTag }
+    return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, tags.first())
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        if (sdkInt >= API_LANGUAGE_DETECTION_SWITCH && languages.size > 1) {
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(tags))
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, ArrayList(tags))
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_MAX_SWITCHES, MAX_LANGUAGE_SWITCHES)
         }
+    }
 }

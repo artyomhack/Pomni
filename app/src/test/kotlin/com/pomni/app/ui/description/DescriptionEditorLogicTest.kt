@@ -28,19 +28,32 @@ class DescriptionEditorLogicTest {
     }
 
     @Test
-    fun `backspace on empty line merges previous text preserving style and type`() {
+    fun `backspace on empty line deletes last char of previous line keeping focus field unchanged`() {
         val blocks = listOf(
             editable(1, DescriptionBlock.ChecklistItem("Купить хлеб", checked = true, bold = true)),
             editable(2, DescriptionBlock.Paragraph("")),
         )
         val result = deleteBackwardInBlocks(blocks, 2, 0, 0)!!
-        assertEquals(1, result.blocks.size)
-        val merged = result.blocks.single().block as DescriptionBlock.ChecklistItem
-        assertEquals("Купить хлеб", merged.text)
-        assertTrue(merged.checked)
-        assertTrue(merged.bold)
-        assertEquals("Купить хлеб".length, result.selection)
+        assertEquals(2, result.blocks.size)
+        val prev = result.blocks.first().block as DescriptionBlock.ChecklistItem
+        assertEquals("Купить хле", prev.text)
+        assertTrue(prev.checked)
+        assertTrue(prev.bold)
+        assertEquals(0, result.selection)
         assertEquals(2L, result.blockId)
+        assertEquals("", (result.blocks.last().block as DescriptionBlock.Paragraph).text)
+    }
+
+    @Test
+    fun `backspace on empty line removes previous single char line`() {
+        val blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("А")),
+            editable(2, DescriptionBlock.Paragraph("")),
+        )
+        val result = deleteBackwardInBlocks(blocks, 2, 0, 0)!!
+        assertEquals(1, result.blocks.size)
+        assertEquals(2L, result.blocks.single().id)
+        assertEquals("", (result.blocks.single().block as DescriptionBlock.Paragraph).text)
     }
 
     @Test

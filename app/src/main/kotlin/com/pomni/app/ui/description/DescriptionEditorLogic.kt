@@ -57,16 +57,25 @@ fun deleteBackwardInBlocks(
     val previous = blocks.getOrNull(index - 1) ?: return null
     val previousBlock = previous.block
     if (!isTextBlock(previousBlock)) return null
-    val caret = previousBlock.text.length
-    // Пустая строка сливается с предыдущей (сохраняя её тип/стиль); непустая — присоединяется.
-    val replacement = if (text.isEmpty()) {
-        previousBlock
-    } else {
-        block.withText(previousBlock.text + text)
+    if (text.isEmpty()) {
+        // Пустая строка остаётся в фокусе и не меняет своё значение — IME продолжает
+        // присылать повторы Backspace; удаляем последний символ строки выше.
+        val remainingPrevious = previousBlock.text.dropLast(1)
+        val updated = if (remainingPrevious.isEmpty()) {
+            blocks.filterNot { it.id == previous.id }
+        } else {
+            blocks.map {
+                if (it.id == previous.id) it.copy(block = previousBlock.withText(remainingPrevious)) else it
+            }
+        }
+        return BackspaceResult(blocks = updated, blockId = blockId, selection = 0)
     }
+    // Курсор в начале непустой строки — присоединяем её к предыдущей.
+    val caret = previousBlock.text.length
+    val merged = block.withText(previousBlock.text + text)
     val updated = blocks
         .filterNot { it.id == previous.id }
-        .map { if (it.id == blockId) it.copy(block = replacement) else it }
+        .map { if (it.id == blockId) it.copy(block = merged) else it }
     return BackspaceResult(blocks = updated, blockId = blockId, selection = caret)
 }
 

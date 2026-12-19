@@ -202,6 +202,87 @@ class DescriptionEditorDialogTest {
     }
 
     @Test
+    fun `backspace on voice start cursor moves up and deletes text above`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.Paragraph("Привет"),
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_voice_cursor_2").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Приве")
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_block_0").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Прив")
+    }
+
+    @Test
+    fun `backspace on voice start cursor with single char line above keeps empty line focused`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.Paragraph("А"),
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("")
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_voice_block_2").assertExists()
+    }
+
+    @Test
+    fun `backspace on voice start cursor with no text above does nothing`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_1").performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_voice_cursor_1").assertIsFocused()
+        composeRule.onNodeWithTag("description_voice_block_1").assertExists()
+    }
+
+    @Test
+    fun `arrow up from voice start cursor focuses text line above`() {
+        setEditor(
+            listOf(
+                DescriptionBlock.Paragraph("Привет"),
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_2").performKeyInput { pressKey(Key.DirectionUp) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+    }
+
+    @Test
     fun `renders initial paragraph`() {
         setEditor(listOf(DescriptionBlock.Paragraph("Привет")))
         composeRule.onNodeWithTag("description_block_0").assertIsDisplayed()

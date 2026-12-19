@@ -538,11 +538,58 @@ fun DescriptionEditorDialog(
                                                     .focusRequester(startFocusRequester)
                                                     .onFocusChanged { if (it.isFocused) activeId = item.id }
                                                     .onPreviewKeyEvent { event ->
-                                                        if (event.type == KeyEventType.KeyDown &&
-                                                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                                                        ) {
+                                                        if (event.type != KeyEventType.KeyDown) {
+                                                            false
+                                                        } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
                                                             insertParagraphBeforeVoice(item.id)
                                                             true
+                                                        } else if (event.key == Key.Backspace) {
+                                                            val voiceIndex = blocks.indexOfFirst { it.id == item.id }
+                                                            val isTextBlock: (EditableBlock) -> Boolean = {
+                                                                it.block is DescriptionBlock.Paragraph ||
+                                                                    it.block is DescriptionBlock.ChecklistItem
+                                                            }
+                                                            val previousText = if (voiceIndex > 0) {
+                                                                blocks.subList(0, voiceIndex).lastOrNull(isTextBlock)
+                                                            } else {
+                                                                null
+                                                            }
+                                                            if (previousText != null) {
+                                                                // Курсор перед ГС: переходим в конец текста выше и
+                                                                // сразу удаляем последний символ, как на границе строк.
+                                                                focusTextBlock(previousText.id)
+                                                                deleteBackwardFrom(previousText.id)
+                                                            }
+                                                            true
+                                                        } else if (event.key == Key.DirectionUp ||
+                                                            event.key == Key.DirectionDown
+                                                        ) {
+                                                            val voiceIndex = blocks.indexOfFirst { it.id == item.id }
+                                                            val isTextBlock: (EditableBlock) -> Boolean = {
+                                                                it.block is DescriptionBlock.Paragraph ||
+                                                                    it.block is DescriptionBlock.ChecklistItem
+                                                            }
+                                                            val target = if (event.key == Key.DirectionUp) {
+                                                                if (voiceIndex > 0) {
+                                                                    blocks.subList(0, voiceIndex).lastOrNull(isTextBlock)
+                                                                } else {
+                                                                    null
+                                                                }
+                                                            } else {
+                                                                blocks.drop(voiceIndex + 1).firstOrNull(isTextBlock)
+                                                            }
+                                                            if (target != null) {
+                                                                focusTextBlock(target.id)
+                                                                true
+                                                            } else if (event.key == Key.DirectionUp &&
+                                                                voiceIndex > 0 &&
+                                                                blocks[voiceIndex - 1].block is DescriptionBlock.VoiceNote
+                                                            ) {
+                                                                focusVoiceStart(blocks[voiceIndex - 1].id)
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
                                                         } else {
                                                             false
                                                         }

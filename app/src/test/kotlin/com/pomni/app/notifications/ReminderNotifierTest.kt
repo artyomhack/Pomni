@@ -1,6 +1,7 @@
 package com.pomni.app.notifications
 
 import android.app.Notification
+import android.media.AudioAttributes
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -42,11 +43,13 @@ class ReminderNotifierTest {
         text: String = "Купить хлеб",
         urgency: Urgency = Urgency.NORMAL,
         dueAtUtc: Long = 1_700_000_000_000L,
+        alarmEnabled: Boolean = false,
     ): Reminder = Reminder(
         id = id,
         text = text,
         dueAtUtc = dueAtUtc,
         urgency = urgency,
+        alarmEnabled = alarmEnabled,
         createdAtUtc = 1L,
     )
 
@@ -116,5 +119,33 @@ class ReminderNotifierTest {
         val channel = notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_ID)
         assertNotNull(channel)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+    }
+
+    @Test
+    fun `ensureChannel creates alarm channel with alarm sound and usage`() {
+        notifier.ensureChannel()
+
+        val channel = notificationManager.getNotificationChannel(ALARM_CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertEquals(AudioAttributes.USAGE_ALARM, channel.audioAttributes?.usage)
+    }
+
+    @Test
+    fun `alarm reminder uses alarm channel and alarm category`() {
+        notifier.show(reminder(id = 9L, alarmEnabled = true))
+
+        val notification = shadowNotificationManager.activeNotifications.single().notification
+        assertEquals(ALARM_CHANNEL_ID, notification.channelId)
+        assertEquals(Notification.CATEGORY_ALARM, notification.category)
+    }
+
+    @Test
+    fun `regular reminder keeps reminders channel and reminder category`() {
+        notifier.show(reminder(id = 10L, alarmEnabled = false))
+
+        val notification = shadowNotificationManager.activeNotifications.single().notification
+        assertEquals(NOTIFICATION_CHANNEL_ID, notification.channelId)
+        assertEquals(Notification.CATEGORY_REMINDER, notification.category)
     }
 }

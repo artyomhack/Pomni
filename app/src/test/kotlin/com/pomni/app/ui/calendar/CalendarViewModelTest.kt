@@ -253,4 +253,31 @@ class CalendarViewModelTest {
         assertTrue(repository.currentReminders().none { it.id == 7L })
         assertTrue(state().completedByDay.isEmpty())
     }
+
+    @Test
+    fun `goToToday returns from another month to current date`() {
+        advance()
+        viewModel.showNextMonth()
+        viewModel.showNextMonth()
+        advance()
+        assertEquals(YearMonth.of(2030, 9), state().month)
+
+        viewModel.goToToday()
+        advance()
+
+        assertEquals(YearMonth.of(2030, 7), state().month)
+        assertEquals(LocalDate.of(2030, 7, 16), state().selectedDay)
+    }
+
+    @Test
+    fun `goToDate selects local day and switches month`() {
+        advance()
+        val target = epoch("2030-10-05T10:00:00Z")
+
+        viewModel.goToDate(target)
+        advance()
+
+        assertEquals(YearMonth.of(2030, 10), state().month)
+        assertEquals(LocalDate.of(2030, 10, 5), state().selectedDay)
+    }
 }

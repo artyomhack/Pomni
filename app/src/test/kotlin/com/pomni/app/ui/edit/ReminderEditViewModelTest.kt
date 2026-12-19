@@ -485,11 +485,12 @@ class ReminderEditViewModelTest {
 
     @Test
     fun `editing completed reminder updates content photos and comment but keeps completion date`() {
+        val oldDue = nowMillis - 86_400_000L
         repository.seed(
             Reminder(
                 id = 42L,
                 text = "Старое",
-                dueAtUtc = nowMillis - 86_400_000L,
+                dueAtUtc = oldDue,
                 isCompleted = true,
                 requirePhotoConfirmation = true,
                 completionPhotoPath = "photos/a.jpg",
@@ -507,10 +508,9 @@ class ReminderEditViewModelTest {
         assertTrue(loaded.isCompleted)
         assertEquals(listOf("photos/a.jpg"), loaded.completionPhotos)
         assertEquals("старый", loaded.completionComment)
+        assertEquals(123_456L, loaded.calendarDateUtc)
 
-        val newDue = nowMillis - 3_600_000L
         editing.onTextChange("Новое")
-        editing.onDueAtChange(newDue)
         editing.onCompletionPhotosChange(listOf("photos/a.jpg", "photos/b.jpg"))
         editing.onCompletionCommentChange("  новый  ")
         advance()
@@ -520,12 +520,64 @@ class ReminderEditViewModelTest {
         assertTrue(editing.uiState.value.isSaved)
         val stored = repository.currentReminders().single { it.id == 42L }
         assertEquals("Новое", stored.text)
-        assertEquals(newDue, stored.dueAtUtc)
+        assertEquals(oldDue, stored.dueAtUtc)
         assertTrue(stored.isCompleted)
         assertEquals(123_456L, stored.completedAtUtc)
+        assertEquals(123_456L, editing.uiState.value.calendarDateUtc)
         assertEquals(listOf("photos/a.jpg", "photos/b.jpg"), stored.completionPhotoPaths)
         assertEquals("photos/a.jpg", stored.completionPhotoPath)
         assertEquals("новый", stored.completionComment)
+    }
+
+    @Test
+    fun `changing due date of completed reminder moves its archive day and calendar date`() {
+        repository.seed(
+            Reminder(
+                id = 44L,
+                text = "Старое",
+                dueAtUtc = nowMillis - 86_400_000L,
+                isCompleted = true,
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(44L, allowPastDue = true)
+        advance()
+
+        val newDue = nowMillis - 2 * 86_400_000L
+        editing.onDueAtChange(newDue)
+        advance()
+        editing.save()
+        advance()
+
+        assertTrue(editing.uiState.value.isSaved)
+        assertEquals(newDue, editing.uiState.value.calendarDateUtc)
+        val stored = repository.currentReminders().single { it.id == 44L }
+        assertEquals(newDue, stored.dueAtUtc)
+        assertEquals(newDue, stored.completedAtUtc)
+        assertTrue(stored.isCompleted)
+    }
+
+    @Test
+    fun `calendar edit of planned reminder allows past due date and exposes it for navigation`() {
+        repository.seed(
+            Reminder(id = 45L, text = "План", dueAtUtc = futureMillis, createdAtUtc = 10L),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(45L, allowPastDue = true)
+        advance()
+
+        val pastDue = nowMillis - 2 * 86_400_000L
+        editing.onDueAtChange(pastDue)
+        advance()
+        editing.save()
+        advance()
+
+        assertNull(editing.uiState.value.dueAtError)
+        assertTrue(editing.uiState.value.isSaved)
+        assertEquals(pastDue, editing.uiState.value.calendarDateUtc)
+        assertEquals(pastDue, repository.currentReminders().single { it.id == 45L }.dueAtUtc)
     }
 
     @Test
@@ -544,7 +596,8 @@ class ReminderEditViewModelTest {
         editing.start(43L)
         advance()
 
-        editing.onDueAtChange(nowMillis - 10_000L)
+        val newDue = nowMillis - 10_000L
+        editing.onDueAtChange(newDue)
         editing.onCompletionPhotosChange((1..7).map { "photos/$it.jpg" })
         advance()
         assertEquals(5, editing.uiState.value.completionPhotos.size)
@@ -552,6 +605,8 @@ class ReminderEditViewModelTest {
         editing.save()
         advance()
         assertTrue(editing.uiState.value.isSaved)
-        assertEquals(5, repository.currentReminders().single { it.id == 43L }.completionPhotoPaths.size)
+        val stored = repository.currentReminders().single { it.id == 43L }
+        assertEquals(5, stored.completionPhotoPaths.size)
+        assertEquals(newDue, stored.completedAtUtc)
     }
 }

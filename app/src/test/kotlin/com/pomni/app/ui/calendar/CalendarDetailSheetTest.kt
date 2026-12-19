@@ -10,6 +10,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
@@ -29,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlinx.coroutines.CompletableDeferred
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -101,7 +105,7 @@ class CalendarDetailSheetTest {
                     onEditComment = {},
                     onEdit = { edited = true },
                     onDelete = { deleted = true },
-                    onSavePhoto = { savedPhoto = it },
+                    onSavePhoto = { path -> savedPhoto = path; true },
                     onDismiss = {},
                 )
             }
@@ -118,6 +122,7 @@ class CalendarDetailSheetTest {
         composeRule.onNodeWithTag("calendar_detail_save_photo").performClick()
         composeRule.waitForIdle()
         assertEquals(photo1, savedPhoto)
+        composeRule.onNodeWithTag("calendar_photo_save_result").assertExists()
 
         composeRule.onNodeWithTag("calendar_detail_edit").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -128,6 +133,105 @@ class CalendarDetailSheetTest {
         composeRule.onNodeWithTag("calendar_detail_delete_confirm").performClick()
         composeRule.waitForIdle()
         assertTrue(deleted)
+    }
+
+    @Test
+    fun `sheet content scrolls with vertical swipe starting on photo`() {
+        val photo1 = createPhoto(3L, 201L)
+        val reminder = Reminder(
+            id = 3L,
+            text = "С фото",
+            dueAtUtc = 1_700_000_000_000L,
+            isCompleted = true,
+            completionPhotoPath = photo1,
+            completionPhotoPaths = listOf(photo1),
+            createdAtUtc = 1L,
+            completedAtUtc = 1_700_000_100_000L,
+            completionComment = "Комментарий",
+        )
+        composeRule.setContent {
+            PomniTheme {
+                CalendarDetailSheet(
+                    reminder = reminder,
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onEditComment = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onSavePhoto = { true },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_detail_photo").performTouchInput {
+            swipe(
+                start = Offset(centerX, centerY),
+                end = Offset(centerX, centerY - 500f),
+                durationMillis = 500,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_detail_edit").assertIsDisplayed()
+    }
+
+    @Test
+    fun `save photo shows progress while saving and result after completion`() {
+        val photo1 = createPhoto(4L, 301L)
+        val gate = CompletableDeferred<Boolean>()
+        var calledPath: String? = null
+        val reminder = Reminder(
+            id = 4L,
+            text = "Сохранение",
+            dueAtUtc = 1_700_000_000_000L,
+            isCompleted = true,
+            completionPhotoPath = photo1,
+            completionPhotoPaths = listOf(photo1),
+            createdAtUtc = 1L,
+            completedAtUtc = 1_700_000_100_000L,
+        )
+        composeRule.setContent {
+            PomniTheme {
+                CalendarDetailSheet(
+                    reminder = reminder,
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onEditComment = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onSavePhoto = { path ->
+                        calledPath = path
+                        gate.await()
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_detail_save_photo").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("calendar_save_photo_progress"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(photo1, calledPath)
+
+        gate.complete(true)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("calendar_photo_save_result"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("calendar_photo_save_result").assertIsDisplayed()
+        composeRule.onNodeWithTag("calendar_save_photo_progress").assertDoesNotExist()
     }
 
     @Test
@@ -154,7 +258,7 @@ class CalendarDetailSheetTest {
                     onEditComment = {},
                     onEdit = { edited = true },
                     onDelete = {},
-                    onSavePhoto = {},
+                    onSavePhoto = { true },
                     onDismiss = {},
                 )
             }

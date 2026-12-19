@@ -63,13 +63,16 @@
     <!-- Уведомления -->
     <string name="notification_channel_reminders">Напоминания</string>
     <string name="notification_action_complete">Выполнено</string>
-    <string name="exact_alarm_warning">Точные напоминания отключены — уведомления могут приходить с опозданием</string>
-    <string name="exact_alarm_grant">Разрешить</string>
-    <string name="notifications_disabled_hint">Уведомления отключены — напоминания не придут</string>
-    <string name="notifications_settings">Настроить</string>
+    <string name="exact_alarm_warning">Разрешите точные напоминания в настройках, иначе уведомления могут опаздывать</string>
+    <string name="exact_alarm_grant">Настройки</string>
+    <string name="notifications_disabled_hint">Разрешите уведомления в настройках, чтобы получать напоминания</string>
+    <string name="notifications_settings">Настройки</string>
 
     <!-- Голосовой ввод -->
     <string name="mic_content_description">Голосовой ввод</string>
+    <string name="microphone_permission_title">Нет доступа к микрофону</string>
+    <string name="microphone_permission_hint">Разрешите его в настройках, чтобы пользоваться голосовым вводом и записью</string>
+    <string name="microphone_settings">Настройки</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="speech_error_no_match">Речь не распознана. Попробуйте ещё раз.</string>

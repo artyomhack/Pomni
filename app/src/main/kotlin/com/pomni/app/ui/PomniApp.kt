@@ -189,6 +189,7 @@ fun PomniApp(container: AppContainer) {
 
     var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExact()) }
     var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
+    var microphoneGranted by remember { mutableStateOf(hasRecordAudioPermission(context)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -201,6 +202,7 @@ fun PomniApp(container: AppContainer) {
                 }
                 canScheduleExact = exactNow
                 notificationsEnabled = areNotificationsEnabled(context)
+                microphoneGranted = hasRecordAudioPermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -264,10 +266,13 @@ fun PomniApp(container: AppContainer) {
                     topics = topics,
                     canScheduleExact = canScheduleExact,
                     notificationsEnabled = notificationsEnabled,
+                    microphoneGranted = microphoneGranted,
                     snackbarHostState = snackbarHostState,
                     bottomBar = bottomNav,
                     onRequestExactAlarmPermission = openExactAlarmSettings,
                     onOpenNotificationSettings = openNotificationSettings,
+                    onOpenMicrophoneSettings = { openAppDetailsSettings(context) },
+                    onMicrophonePermissionResult = { granted -> microphoneGranted = granted },
                     onAddClick = {
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""

@@ -12,7 +12,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -73,11 +73,15 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.VoiceNoteRecorder
 import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.ui.hasRecordAudioPermission
+import com.pomni.app.ui.openAppDetailsSettings
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -124,6 +128,7 @@ fun DescriptionEditorDialog(
     var recordStartedAt by remember { mutableLongStateOf(0L) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var recordError by remember { mutableStateOf(false) }
+    var permissionDenied by remember { mutableStateOf(false) }
     var deletionTargetId by remember { mutableStateOf<Long?>(null) }
     var deletionSourceId by remember { mutableStateOf<Long?>(null) }
     var deletionTick by remember { mutableIntStateOf(0) }
@@ -177,6 +182,23 @@ fun DescriptionEditorDialog(
         blocks = result.blocks
         nextId = result.nextId
         focusTextBlock(result.focusBlockId)
+    }
+
+    fun insertParagraphBeforeVoice(voiceId: Long, text: String = "") {
+        val index = blocks.indexOfFirst { it.id == voiceId }
+        if (index < 0) return
+        val newId = nextId++
+        val paragraph = EditableBlock(newId, DescriptionBlock.Paragraph(text))
+        blocks = blocks.toMutableList().also { it.add(index, paragraph) }
+        textSelections[newId] = TextRange(text.length)
+        activeId = newId
+        pendingFocusId = newId
+    }
+
+    fun focusVoiceStart(id: Long) {
+        activeId = id
+        pendingFocusId = id
+        focusRequesters[id]?.requestFocus()
     }
 
     fun textTargetId(): Long? {
@@ -234,13 +256,33 @@ fun DescriptionEditorDialog(
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else recordError = true
+        if (granted) {
+            permissionDenied = false
+            startRecording()
+        } else {
+            permissionDenied = true
+            recordError = false
+        }
     }
 
     val requestRecording: () -> Unit = {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) startRecording() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (hasRecordAudioPermission(context)) {
+            permissionDenied = false
+            startRecording()
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && hasRecordAudioPermission(context)) {
+                permissionDenied = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(isRecording) {
@@ -462,14 +504,51 @@ fun DescriptionEditorDialog(
                                 val block = item.block
                                 when (block) {
                                     is DescriptionBlock.VoiceNote -> {
+                                        val startFocusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable { activeId = item.id }
+                                                .clickable { focusVoiceStart(item.id) }
                                                 .padding(vertical = 2.dp)
                                                 .testTag("description_voice_block_${item.id}"),
                                             verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
+                                            BasicTextField(
+                                                value = TextFieldValue("", selection = TextRange(0)),
+                                                onValueChange = { newValue ->
+                                                    if (newValue.text.isNotEmpty()) {
+                                                        insertParagraphBeforeVoice(
+                                                            item.id,
+                                                            newValue.text.replace('\n', ' '),
+                                                        )
+                                                    }
+                                                },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
+                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                keyboardActions = KeyboardActions(
+                                                    onNext = { insertParagraphBeforeVoice(item.id) },
+                                                ),
+                                                modifier = Modifier
+                                                    .width(16.dp)
+                                                    .focusRequester(startFocusRequester)
+                                                    .onFocusChanged { if (it.isFocused) activeId = item.id }
+                                                    .onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown &&
+                                                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                                                        ) {
+                                                            insertParagraphBeforeVoice(item.id)
+                                                            true
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                    .testTag("description_voice_cursor_${item.id}"),
+                                            )
                                             VoiceNotePlayer(
                                                 relativePath = block.relativePath,
                                                 durationMs = block.durationMs,
@@ -648,21 +727,16 @@ fun DescriptionEditorDialog(
                                                                 if (target != null) {
                                                                     focusTextBlock(target.id)
                                                                     true
-                                                                } else if (event.key == Key.DirectionUp &&
-                                                                    currentIndex > 0 &&
-                                                                    blocks.subList(0, currentIndex).all {
-                                                                        it.block is DescriptionBlock.VoiceNote
+                                                                } else if (event.key == Key.DirectionUp && currentIndex > 0) {
+                                                                    val previous = blocks.getOrNull(currentIndex - 1)
+                                                                    if (previous != null &&
+                                                                        previous.block is DescriptionBlock.VoiceNote
+                                                                    ) {
+                                                                        focusVoiceStart(previous.id)
+                                                                        true
+                                                                    } else {
+                                                                        false
                                                                     }
-                                                                ) {
-                                                                    // Голосовые в начале описания: создаём строку над ними,
-                                                                    // чтобы курсором перед ГС можно было сдвинуть запись ниже.
-                                                                    val paragraph = EditableBlock(
-                                                                        nextId++,
-                                                                        DescriptionBlock.Paragraph(""),
-                                                                    )
-                                                                    blocks = listOf(paragraph) + blocks
-                                                                    focusTextBlock(paragraph.id)
-                                                                    true
                                                                 } else {
                                                                     false
                                                                 }
@@ -748,7 +822,28 @@ fun DescriptionEditorDialog(
                             Text(stringResource(R.string.description_voice_record))
                         }
                     }
-                    if (recordError) {
+                    if (permissionDenied) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.microphone_permission_title),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("description_voice_permission_error"),
+                            )
+                            TextButton(
+                                onClick = { openAppDetailsSettings(context) },
+                                modifier = Modifier.testTag("description_voice_settings"),
+                            ) {
+                                Text(stringResource(R.string.microphone_settings))
+                            }
+                        }
+                    } else if (recordError) {
                         Text(
                             text = stringResource(R.string.description_voice_error),
                             style = MaterialTheme.typography.bodySmall,

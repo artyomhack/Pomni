@@ -1,4 +1,5 @@
 package com.pomni.app.ui.list
+import androidx.annotation.DrawableRes
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.Spacer
 import com.pomni.app.ui.personalization.TopicColors
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -73,7 +73,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
@@ -95,6 +94,7 @@ import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.formatDueAt
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
+import com.pomni.app.ui.hasRecordAudioPermission
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -111,10 +111,13 @@ fun ReminderListScreen(
     topics: List<Topic>,
     canScheduleExact: Boolean,
     notificationsEnabled: Boolean,
+    microphoneGranted: Boolean,
     snackbarHostState: SnackbarHostState,
     bottomBar: @Composable () -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenMicrophoneSettings: () -> Unit,
+    onMicrophonePermissionResult: (Boolean) -> Unit = {},
     onAddClick: () -> Unit,
     onReminderClick: (Long) -> Unit,
     onPersonalizationClick: () -> Unit = {},
@@ -130,6 +133,7 @@ fun ReminderListScreen(
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        onMicrophonePermissionResult(granted)
         if (granted) voiceViewModel.recognize()
     }
 
@@ -138,11 +142,7 @@ fun ReminderListScreen(
             // Повторное нажатие во время записи отменяет распознавание.
             voiceViewModel.cancelRecognition()
         } else {
-            val hasPermission = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (hasPermission) {
+            if (hasRecordAudioPermission(context)) {
                 voiceViewModel.recognize()
             } else {
                 recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -276,6 +276,40 @@ fun ReminderListScreen(
                 }
             }
 
+            if (!canScheduleExact) {
+                PermissionBanner(
+                    iconRes = R.drawable.ic_alarm,
+                    title = stringResource(R.string.exact_alarm_title),
+                    description = stringResource(R.string.exact_alarm_warning),
+                    actionLabel = stringResource(R.string.exact_alarm_grant),
+                    onAction = onRequestExactAlarmPermission,
+                    descriptionTag = "exact_alarm_warning",
+                    actionTag = "exact_alarm_grant_button",
+                )
+            }
+            if (!notificationsEnabled) {
+                PermissionBanner(
+                    iconRes = R.drawable.ic_notification,
+                    title = stringResource(R.string.notifications_disabled_title),
+                    description = stringResource(R.string.notifications_disabled_hint),
+                    actionLabel = stringResource(R.string.notifications_settings),
+                    onAction = onOpenNotificationSettings,
+                    descriptionTag = "notifications_disabled_hint",
+                    actionTag = "notifications_settings_button",
+                )
+            }
+            if (!microphoneGranted) {
+                PermissionBanner(
+                    iconRes = R.drawable.ic_mic,
+                    title = stringResource(R.string.microphone_permission_title),
+                    description = stringResource(R.string.microphone_permission_hint),
+                    actionLabel = stringResource(R.string.microphone_settings),
+                    onAction = onOpenMicrophoneSettings,
+                    descriptionTag = "microphone_permission_hint",
+                    actionTag = "microphone_settings_button",
+                )
+            }
+
             DateStripRow(
                 active = state.active,
                 selectedDay = state.filter.selectedDay,
@@ -335,27 +369,6 @@ fun ReminderListScreen(
                         },
                     )
                 }
-            }
-
-            if (!canScheduleExact) {
-                PermissionBanner(
-                    title = stringResource(R.string.exact_alarm_title),
-                    description = stringResource(R.string.exact_alarm_warning),
-                    actionLabel = stringResource(R.string.exact_alarm_grant),
-                    onAction = onRequestExactAlarmPermission,
-                    descriptionTag = "exact_alarm_warning",
-                    actionTag = "exact_alarm_grant_button",
-                )
-            }
-            if (!notificationsEnabled) {
-                PermissionBanner(
-                    title = stringResource(R.string.notifications_disabled_title),
-                    description = stringResource(R.string.notifications_disabled_hint),
-                    actionLabel = stringResource(R.string.notifications_settings),
-                    onAction = onOpenNotificationSettings,
-                    descriptionTag = "notifications_disabled_hint",
-                    actionTag = "notifications_settings_button",
-                )
             }
 
             val filteredActive = remember(state.active, state.filter, zone) {
@@ -721,7 +734,8 @@ private fun DateStripDay(
 }
 
 @Composable
-private fun PermissionBanner(
+internal fun PermissionBanner(
+    @DrawableRes iconRes: Int,
     title: String,
     description: String,
     actionLabel: String,
@@ -738,25 +752,30 @@ private fun PermissionBanner(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_notification),
+                    painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp),
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
@@ -771,15 +790,21 @@ private fun PermissionBanner(
             }
             Button(
                 onClick = onAction,
-                modifier = Modifier.testTag(actionTag),
+                modifier = Modifier
+                    .height(36.dp)
+                    .testTag(actionTag),
                 shape = RoundedCornerShape(percent = 50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
             ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
             }
         }
     }

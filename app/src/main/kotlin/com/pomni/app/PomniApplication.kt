@@ -69,3 +69,7 @@ class AppContainer(application: Application) {
     val reminderRescheduler: ReminderRescheduler =
         ReminderRescheduler(localRepository, scheduler, clock, zone)
 }
+
+internal fun buildPomniDatabase(context: android.content.Context, databaseName: String = "pomni.db"): PomniDatabase {
+    TODO("not implemented")
+}

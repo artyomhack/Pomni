@@ -206,6 +206,8 @@
     <string name="topic_error_icon_save">Не удалось сохранить иконку</string>
     <string name="topic_error_save">Не удалось сохранить тематику</string>
     <string name="completion_photos_title">Фото выполнения</string>
+    <string name="return_to_active_label">Вернуть в выполнение</string>
+    <string name="return_to_active_hint">Доступно, если дата не раньше сегодняшней</string>
     <string name="completion_photos_add">Добавить фото</string>
     <string name="completion_photos_edit">Изменить фото</string>
     <string name="photo_picker_title">Фото выполнения</string>

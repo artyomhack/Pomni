@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Instant
 
 class ReminderEditViewModel(
     private val repository: ReminderRepository,
@@ -33,6 +34,14 @@ class ReminderEditViewModel(
     private var loadedReminder: Reminder? = null
     private var loadedDueAtUtc: Long? = null
     private var allowPastDue = false
+
+    private fun isReturnToActiveAllowed(dueAtUtc: Long?): Boolean {
+        val value = dueAtUtc ?: return false
+        val zone = clock.zone
+        val today = Instant.ofEpochMilli(clock.millis()).atZone(zone).toLocalDate()
+        val dueDate = Instant.ofEpochMilli(value).atZone(zone).toLocalDate()
+        return !dueDate.isBefore(today)
+    }
     private var topicsJob: Job? = null
     private var saveJob: Job? = null
 
@@ -78,6 +87,10 @@ class ReminderEditViewModel(
                     completionPhotos = reminder.resolvedCompletionPhotoPaths,
                     originalCompletionPhotos = reminder.resolvedCompletionPhotoPaths,
                     completionComment = reminder.completionComment.orEmpty(),
+                    returnToActive = false,
+                    returnToActiveAllowed = reminder.isCompleted &&
+                        isReturnToActiveAllowed(reminder.dueAtUtc),
+                    uncompletedOnSave = false,
                     calendarDateUtc = if (reminder.isCompleted) {
                         reminder.completedAtUtc ?: reminder.dueAtUtc
                     } else {
@@ -99,7 +112,22 @@ class ReminderEditViewModel(
     }
 
     fun onDueAtChange(dueAtUtc: Long) {
-        _uiState.update { it.copy(dueAtUtc = dueAtUtc) }
+        _uiState.update { state ->
+            val allowed = state.isCompleted && isReturnToActiveAllowed(dueAtUtc)
+            state.copy(
+                dueAtUtc = dueAtUtc,
+                returnToActiveAllowed = allowed,
+                returnToActive = if (allowed) state.returnToActive else false,
+            )
+        }
+    }
+
+    fun onReturnToActiveChange(checked: Boolean) {
+        _uiState.update { state ->
+            if (!state.isCompleted) return@update state
+            if (checked && !state.returnToActiveAllowed) return@update state
+            state.copy(returnToActive = checked)
+        }
     }
 
     fun onUrgencyChange(urgency: Urgency) {
@@ -192,6 +220,7 @@ class ReminderEditViewModel(
         val dueAt = state.dueAtUtc
         val dueError = when {
             dueAt == null -> FormError.DUE_REQUIRED
+            state.returnToActive && !state.returnToActiveAllowed -> FormError.DUE_IN_PAST
             dueAt <= now && !allowPastDue && loadedReminder?.isCompleted != true &&
                 (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
             else -> null
@@ -220,6 +249,8 @@ class ReminderEditViewModel(
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
             val existingId = loadedReminder?.id
+            val returningToActive = loadedReminder?.isCompleted == true &&
+                current.returnToActive && current.returnToActiveAllowed
             var savedCalendarDateUtc: Long? = due
             if (existingId == null) {
                 repository.createReminder(
@@ -256,24 +287,33 @@ class ReminderEditViewModel(
                         description = DescriptionCodec.encode(current.description),
                         descriptionVoicePath = null,
                         descriptionVoiceDurationMs = null,
-                        completionPhotoPath = if (editingCompleted) {
+                        isCompleted = if (returningToActive) false else fresh.isCompleted,
+                        completionPhotoPath = if (returningToActive) {
+                            null
+                        } else if (editingCompleted) {
                             normalizedPhotos.firstOrNull()
                         } else {
                             fresh.completionPhotoPath
                         },
-                        completionPhotoPaths = if (editingCompleted) {
+                        completionPhotoPaths = if (returningToActive) {
+                            emptyList()
+                        } else if (editingCompleted) {
                             normalizedPhotos
                         } else {
                             fresh.completionPhotoPaths
                         },
-                        completionComment = if (editingCompleted) {
+                        completionComment = if (returningToActive) {
+                            null
+                        } else if (editingCompleted) {
                             current.completionComment.trim().takeIf { it.isNotEmpty() }
                         } else {
                             fresh.completionComment
                         },
                         // Если у выполненного изменили дату/время в форме — переносим запись
                         // в календаре на выбранный день; иначе дата выполнения остаётся прежней.
-                        completedAtUtc = if (editingCompleted && due != loadedDueAtUtc) {
+                        completedAtUtc = if (returningToActive) {
+                            null
+                        } else if (editingCompleted && due != loadedDueAtUtc) {
                             due
                         } else {
                             fresh.completedAtUtc
@@ -294,6 +334,11 @@ class ReminderEditViewModel(
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
+                    isCompleted = if (returningToActive) false else it.isCompleted,
+                    completionPhotos = if (returningToActive) emptyList() else it.completionPhotos,
+                    completionComment = if (returningToActive) "" else it.completionComment,
+                    returnToActive = if (returningToActive) false else it.returnToActive,
+                    uncompletedOnSave = returningToActive,
                     calendarDateUtc = savedCalendarDateUtc,
                     isSaved = true,
                 )

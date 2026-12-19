@@ -609,4 +609,109 @@ class ReminderEditViewModelTest {
         assertEquals(5, stored.completionPhotoPaths.size)
         assertEquals(newDue, stored.completedAtUtc)
     }
+
+    @Test
+    fun `completed reminder with non past date can be returned to active and clears completion`() {
+        val due = nowMillis + 3_600_000L
+        repository.seed(
+            Reminder(
+                id = 50L,
+                text = "Готово",
+                dueAtUtc = due,
+                isCompleted = true,
+                requirePhotoConfirmation = true,
+                completionPhotoPath = "photos/a.jpg",
+                completionPhotoPaths = listOf("photos/a.jpg", "photos/b.jpg"),
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+                completionComment = "комментарий",
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(50L)
+        advance()
+        assertTrue(editing.uiState.value.returnToActiveAllowed)
+
+        val newDue = nowMillis + 7_200_000L
+        editing.onDueAtChange(newDue)
+        editing.onReturnToActiveChange(true)
+        advance()
+        assertTrue(editing.uiState.value.returnToActive)
+
+        editing.save()
+        advance()
+
+        assertTrue(editing.uiState.value.isSaved)
+        assertFalse(editing.uiState.value.isCompleted)
+        assertTrue(editing.uiState.value.uncompletedOnSave)
+        assertTrue(editing.uiState.value.completionPhotos.isEmpty())
+        assertEquals(newDue, editing.uiState.value.calendarDateUtc)
+        val stored = repository.currentReminders().single { it.id == 50L }
+        assertFalse(stored.isCompleted)
+        assertNull(stored.completedAtUtc)
+        assertNull(stored.completionPhotoPath)
+        assertTrue(stored.completionPhotoPaths.isEmpty())
+        assertNull(stored.completionComment)
+        assertEquals(newDue, stored.dueAtUtc)
+    }
+
+    @Test
+    fun `completed reminder with past date cannot be returned to active`() {
+        repository.seed(
+            Reminder(
+                id = 51L,
+                text = "Старое",
+                dueAtUtc = nowMillis - 86_400_000L,
+                isCompleted = true,
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(51L)
+        advance()
+        assertFalse(editing.uiState.value.returnToActiveAllowed)
+
+        editing.onReturnToActiveChange(true)
+        advance()
+        assertFalse(editing.uiState.value.returnToActive)
+
+        editing.save()
+        advance()
+        assertTrue(editing.uiState.value.isSaved)
+        val stored = repository.currentReminders().single { it.id == 51L }
+        assertTrue(stored.isCompleted)
+        assertEquals(123_456L, stored.completedAtUtc)
+    }
+
+    @Test
+    fun `changing completed date from past to future toggles return to active availability`() {
+        repository.seed(
+            Reminder(
+                id = 52L,
+                text = "Старое",
+                dueAtUtc = nowMillis - 86_400_000L,
+                isCompleted = true,
+                createdAtUtc = 10L,
+                completedAtUtc = 123_456L,
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(52L, allowPastDue = true)
+        advance()
+        assertFalse(editing.uiState.value.returnToActiveAllowed)
+
+        val futureDue = nowMillis + 3_600_000L
+        editing.onDueAtChange(futureDue)
+        advance()
+        assertTrue(editing.uiState.value.returnToActiveAllowed)
+        editing.onReturnToActiveChange(true)
+        advance()
+        assertTrue(editing.uiState.value.returnToActive)
+
+        editing.onDueAtChange(nowMillis - 86_400_000L)
+        advance()
+        assertFalse(editing.uiState.value.returnToActiveAllowed)
+        assertFalse(editing.uiState.value.returnToActive)
+    }
 }

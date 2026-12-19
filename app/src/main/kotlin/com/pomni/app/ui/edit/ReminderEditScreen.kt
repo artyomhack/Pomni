@@ -146,8 +146,12 @@ fun ReminderEditScreen(
         when {
             state.isSaved -> {
                 sessionCommitted.value = true
-                (state.originalCompletionPhotos - state.completionPhotos.toSet())
-                    .forEach { photoStore.delete(it) }
+                val filesToDelete = (state.originalCompletionPhotos - state.completionPhotos.toSet())
+                    .toMutableSet()
+                if (state.uncompletedOnSave) {
+                    filesToDelete.addAll(sessionAddedPhotos)
+                }
+                filesToDelete.forEach { photoStore.delete(it) }
                 onDone(true)
             }
             state.isDeleted -> {
@@ -296,6 +300,40 @@ fun ReminderEditScreen(
                 }
 
                 if (state.isCompleted) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = state.returnToActive,
+                            onCheckedChange = viewModel::onReturnToActiveChange,
+                            enabled = state.returnToActiveAllowed,
+                            modifier = Modifier.testTag("return_to_active_checkbox"),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.return_to_active_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (state.returnToActiveAllowed) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            if (!state.returnToActiveAllowed) {
+                                Text(
+                                    text = stringResource(R.string.return_to_active_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("return_to_active_hint"),
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = stringResource(R.string.completion_photos_title),
                         style = MaterialTheme.typography.titleSmall,

@@ -117,7 +117,7 @@ class DescriptionEditorDialogTest {
     }
 
     @Test
-    fun `arrow up from line below leading voice creates cursor line before voice`() {
+    fun `arrow up from line below leading voice focuses voice start cursor and enter moves voice down`() {
         var saved: List<DescriptionBlock>? = null
         setEditor(
             listOf(
@@ -131,10 +131,14 @@ class DescriptionEditorDialogTest {
 
         composeRule.onNodeWithTag("description_block_1").performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_1").assertIsFocused()
 
-        // Над голосовым появляется строка с курсором — голосовое сдвигается ниже.
+        // Enter на курсоре в начале ГС вставляет строку над ним — ГС сдвигается ниже.
+        composeRule.onNodeWithTag("description_voice_cursor_1").performKeyInput { pressKey(Key.Enter) }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("description_block_0").assertIsFocused()
         composeRule.onNodeWithTag("description_voice_block_1").assertExists()
+
         composeRule.onNodeWithTag("description_block_0").performTextInput("До")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("description_save").performClick()
@@ -142,6 +146,36 @@ class DescriptionEditorDialogTest {
 
         val result = saved!!
         assertEquals(2, result.size)
+        assertEquals("До", (result[0] as DescriptionBlock.Paragraph).text)
+        assertTrue(result[1] is DescriptionBlock.VoiceNote)
+    }
+
+    @Test
+    fun `tap on voice start cursor and typing inserts text line before leading voice`() {
+        var saved: List<DescriptionBlock>? = null
+        setEditor(
+            listOf(
+                DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1000L),
+                DescriptionBlock.Paragraph(""),
+            ),
+            onSave = { saved = it },
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_voice_cursor_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_voice_cursor_1").assertIsFocused()
+
+        composeRule.onNodeWithTag("description_voice_cursor_1").performTextInput("До")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("До")
+        composeRule.onNodeWithTag("description_block_0").assertIsFocused()
+        composeRule.onNodeWithTag("description_voice_block_1").assertExists()
+
+        composeRule.onNodeWithTag("description_save").performClick()
+        composeRule.waitForIdle()
+        val result = saved!!
         assertEquals("До", (result[0] as DescriptionBlock.Paragraph).text)
         assertTrue(result[1] is DescriptionBlock.VoiceNote)
     }

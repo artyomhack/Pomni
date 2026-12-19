@@ -57,6 +57,24 @@ class DescriptionEditorLogicTest {
     }
 
     @Test
+    fun `held backspace on empty line deletes previous line chars and then previous line`() {
+        var blocks = listOf(
+            editable(1, DescriptionBlock.Paragraph("Привет")),
+            editable(2, DescriptionBlock.Paragraph("Аб")),
+            editable(3, DescriptionBlock.Paragraph("")),
+        )
+        val seen = mutableListOf<String>()
+        repeat(4) {
+            val result = deleteBackwardInBlocks(blocks, 3, 0, 0)!!
+            blocks = result.blocks
+            seen += blocks.first().block.text
+        }
+        assertEquals(listOf("Привет", "Привет", "Приве", "Прив"), seen)
+        val removed = deleteBackwardInBlocks(blocks, 3, 0, 0)!!
+        assertTrue(removed.blocks.none { it.block.text == "Аб" || it.block.text == "А" })
+    }
+
+    @Test
     fun `backspace at start of non empty line joins with previous line`() {
         val blocks = listOf(
             editable(1, DescriptionBlock.Paragraph("Первая ")),

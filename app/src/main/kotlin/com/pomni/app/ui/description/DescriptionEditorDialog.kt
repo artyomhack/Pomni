@@ -1,4 +1,13 @@
 package com.pomni.app.ui.description
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.mutableStateMapOf
@@ -96,6 +105,16 @@ fun DescriptionEditorDialog(
     val focusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
     val textSelections = remember { mutableStateMapOf<Long, TextRange>() }
 
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var recordStartedAt by remember { mutableLongStateOf(0L) }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    var recordError by remember { mutableStateOf(false) }
+    var deletionTargetId by remember { mutableStateOf<Long?>(null) }
+    var deletionSourceId by remember { mutableStateOf<Long?>(null) }
+    var deletionTick by remember { mutableIntStateOf(0) }
+
+
     fun focusTextBlock(id: Long) {
         val text = blocks.firstOrNull { it.id == id }?.block?.text.orEmpty()
         textSelections[id] = TextRange(text.length)
@@ -108,18 +127,25 @@ fun DescriptionEditorDialog(
     fun deleteBackwardFrom(id: Long): Boolean {
         val currentText = blocks.firstOrNull { it.id == id }?.block?.text.orEmpty()
         val selection = textSelections[id] ?: TextRange(currentText.length)
+        val wasEmptyLine = currentText.isEmpty() && selection.collapsed && selection.start == 0
         val result = deleteBackwardInBlocks(blocks, id, selection.start, selection.end) ?: return false
         blocks = result.blocks
         textSelections[id] = TextRange(result.selection)
         activeId = result.blockId
+        if (wasEmptyLine) {
+            val sourceIndex = result.blocks.indexOfFirst { it.id == id }
+            val isText: (EditableBlock) -> Boolean = {
+                it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem
+            }
+            deletionTargetId = result.blocks
+                .subList(0, sourceIndex.coerceIn(0, result.blocks.size))
+                .lastOrNull(isText)
+                ?.id
+            deletionSourceId = id
+            deletionTick++
+        }
         return true
     }
-
-    var isRecording by remember { mutableStateOf(false) }
-    var recordingFile by remember { mutableStateOf<File?>(null) }
-    var recordStartedAt by remember { mutableLongStateOf(0L) }
-    var elapsedMs by remember { mutableLongStateOf(0L) }
-    var recordError by remember { mutableStateOf(false) }
 
     fun currentVoicePaths(): Set<String> =
         blocks.mapNotNull { (it.block as? DescriptionBlock.VoiceNote)?.relativePath }.toSet()
@@ -234,6 +260,27 @@ fun DescriptionEditorDialog(
         val id = pendingFocusId ?: return@LaunchedEffect
         pendingFocusId = null
         focusRequesters[id]?.requestFocus()
+    }
+
+    // После отпускания Backspace на пустой строке переносим фокус на строку выше,
+    // чтобы курсор оказался в конце текста, который только что удаляли.
+    LaunchedEffect(deletionTick, deletionTargetId) {
+        val targetId = deletionTargetId ?: return@LaunchedEffect
+        delay(350)
+        val sourceId = deletionSourceId
+        val sourceStillEmpty = sourceId != null && blocks.any {
+            it.id == sourceId && (it.block is DescriptionBlock.Paragraph || it.block is DescriptionBlock.ChecklistItem) &&
+                it.block.text.isEmpty()
+        }
+        if (sourceStillEmpty) {
+            blocks = blocks.filterNot { it.id == sourceId }
+        }
+        deletionTargetId = null
+        deletionSourceId = null
+        val targetExists = blocks.any { it.id == targetId }
+        if (targetExists) {
+            focusTextBlock(targetId)
+        }
     }
 
     Dialog(
@@ -482,6 +529,21 @@ fun DescriptionEditorDialog(
                                             textDecoration = if (block.strike) TextDecoration.LineThrough else null,
                                         )
                                         val focusRequester = focusRequesters.getOrPut(item.id) { FocusRequester() }
+                                        val isDeletionTarget = deletionTargetId == item.id
+                                        val cursorColor = MaterialTheme.colorScheme.primary
+                                        val deletionVisualTransformation = remember(isDeletionTarget, cursorColor) {
+                                            if (!isDeletionTarget) {
+                                                VisualTransformation.None
+                                            } else {
+                                                VisualTransformation { text ->
+                                                    val builder = AnnotatedString.Builder(text.text)
+                                                    builder.withStyle(SpanStyle(color = cursorColor)) {
+                                                        append("▏")
+                                                    }
+                                                    TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+                                                }
+                                            }
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -532,7 +594,12 @@ fun DescriptionEditorDialog(
                                                 },
                                                 singleLine = true,
                                                 textStyle = textStyle,
-                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                cursorBrush = if (deletionSourceId == item.id) {
+                                                    SolidColor(Color.Transparent)
+                                                } else {
+                                                    SolidColor(MaterialTheme.colorScheme.primary)
+                                                },
+                                                visualTransformation = deletionVisualTransformation,
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                                 keyboardActions = KeyboardActions(onNext = { onEnterFrom(item) }),
                                                 modifier = Modifier

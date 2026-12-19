@@ -60,6 +60,7 @@ class ReminderEditViewModel(
                     repeatDays = reminder.repeatDays,
                     topicId = reminder.topicId,
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
+                    alarmEnabled = reminder.alarmEnabled,
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -108,12 +109,12 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(topicId = topicId) }
     }
 
-    fun onNewTopicNameChange(value: String) {
-        _uiState.update { it.copy(newTopicName = value) }
-    }
-
     fun onRequirePhotoChange(checked: Boolean) {
         _uiState.update { it.copy(requirePhotoConfirmation = checked) }
+    }
+
+    fun onAlarmChange(checked: Boolean) {
+        _uiState.update { it.copy(alarmEnabled = checked) }
     }
 
     fun onTranscribedText(text: String) {
@@ -163,12 +164,7 @@ class ReminderEditViewModel(
         }
         saveJob = viewModelScope.launch {
             val current = _uiState.value
-            val newTopicName = current.newTopicName.trim()
-            val topicId = if (newTopicName.isNotEmpty()) {
-                repository.getOrCreateTopic(newTopicName)
-            } else {
-                current.topicId
-            }
+            val topicId = current.topicId
             val repeatDaysOverride =
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
@@ -182,6 +178,7 @@ class ReminderEditViewModel(
                     recurrence = current.recurrence,
                     repeatDays = repeatDaysOverride,
                     requirePhotoConfirmation = current.requirePhotoConfirmation,
+                    alarmEnabled = current.alarmEnabled,
                 )
             } else {
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
@@ -195,6 +192,7 @@ class ReminderEditViewModel(
                         recurrence = current.recurrence,
                         repeatDays = repeatDaysOverride,
                         requirePhotoConfirmation = current.requirePhotoConfirmation,
+                        alarmEnabled = current.alarmEnabled,
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated

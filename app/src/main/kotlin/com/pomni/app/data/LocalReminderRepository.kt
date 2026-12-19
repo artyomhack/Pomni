@@ -33,6 +33,7 @@ class LocalReminderRepository(
         recurrence: Recurrence,
         repeatDays: Set<DayOfWeek>,
         requirePhotoConfirmation: Boolean,
+        alarmEnabled: Boolean,
     ): Long = reminderDao.insert(
         Reminder(
             text = text,
@@ -42,6 +43,7 @@ class LocalReminderRepository(
             recurrence = recurrence,
             repeatDays = if (recurrence == Recurrence.CUSTOM_DAYS) repeatDays else emptySet(),
             requirePhotoConfirmation = requirePhotoConfirmation,
+            alarmEnabled = alarmEnabled,
             createdAtUtc = clock.millis(),
         ),
     )

@@ -116,6 +116,10 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(requirePhotoConfirmation = checked) }
     }
 
+    fun onTranscribedText(text: String) {
+        TODO()
+    }
+
     fun save() {
         if (saveJob?.isActive == true) return
         val state = _uiState.value

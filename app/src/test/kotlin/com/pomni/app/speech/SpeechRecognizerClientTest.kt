@@ -142,21 +142,25 @@ class SpeechRecognizerClientTest {
         putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(*results))
     }
 
-    private fun assertPreferOfflineAndSilenceExtras(intent: Intent) {
-        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false))
+    private fun assertBaseExtras(intent: Intent) {
+        assertEquals(
+            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL),
+        )
+        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
+        assertFalse(intent.hasExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE))
         assertEquals(
             SILENCE_TIMEOUT_MS,
-            intent.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, -1L),
+            intent.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, -1),
+        )
+        assertEquals(
+            SILENCE_TIMEOUT_MS,
+            intent.extras?.get(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS),
         )
     }
 
     private fun assertMultiLanguageExtras(intent: Intent) {
         assertEquals("ru-RU", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
-        assertEquals(
-            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL),
-        )
-        assertFalse(intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
         assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, false))
         assertEquals(
             arrayListOf("ru-RU", "en-US"),
@@ -171,7 +175,7 @@ class SpeechRecognizerClientTest {
             1,
             intent.getIntExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_MAX_SWITCHES, -1),
         )
-        assertPreferOfflineAndSilenceExtras(intent)
+        assertBaseExtras(intent)
     }
 
     private fun assertNoLanguageDetectionOrSwitchExtras(intent: Intent) {
@@ -191,13 +195,57 @@ class SpeechRecognizerClientTest {
         idleMain()
         val intent = shadow.lastRecognizerIntent
         assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, intent.action)
-        assertFalse(intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
 
         shadow.triggerOnResults(resultsBundle("купить хлеб", "купить хлеба"))
 
         val outcome = awaitResult(result)
         assertEquals("купить хлеб", outcome.getOrNull())
         assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    fun `recognize returns final partial result when onResults bundle is empty`() {
+        val result = startRecognize()
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerOnPartialResults(resultsBundle(""))
+        shadow.triggerOnPartialResults(resultsBundle("купить"))
+        shadow.triggerOnPartialResults(resultsBundle("купить хлеб"))
+        shadow.triggerOnResults(Bundle())
+
+        val outcome = awaitResult(result)
+        assertEquals("купить хлеб", outcome.getOrNull())
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    fun `recognize accumulates segment results and finishes on end of segmented session`() {
+        val result = startRecognize()
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerOnSegmentResults(resultsBundle("купить"))
+        shadow.triggerOnSegmentResults(resultsBundle("хлеб"))
+        shadow.triggerOnEndOfSegmentedSession()
+
+        val outcome = awaitResult(result)
+        assertEquals("купить хлеб", outcome.getOrNull())
+        assertTrue(shadow.isDestroyed)
+    }
+
+    @Test
+    fun `recognize returns partial text accumulated before empty onResults`() {
+        val result = startRecognize()
+        val shadow = latestShadow()
+        idleMain()
+
+        shadow.triggerOnPartialResults(resultsBundle("позвонить маме"))
+        shadow.triggerOnResults(Bundle())
+
+        val outcome = awaitResult(result)
+        assertEquals("позвонить маме", outcome.getOrNull())
     }
 
     @Test
@@ -239,7 +287,7 @@ class SpeechRecognizerClientTest {
         val intent = shadow.lastRecognizerIntent
         assertEquals("ru-RU", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         assertNoLanguageDetectionOrSwitchExtras(intent)
-        assertPreferOfflineAndSilenceExtras(intent)
+        assertBaseExtras(intent)
 
         shadow.triggerOnError(SpeechRecognizer.ERROR_NETWORK)
         val outcome = awaitResult(result)
@@ -309,9 +357,8 @@ class SpeechRecognizerClientTest {
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                 intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL),
             )
-            assertFalse("sdk=$sdkInt", intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
             assertNoLanguageDetectionOrSwitchExtras(intent)
-            assertPreferOfflineAndSilenceExtras(intent)
+            assertBaseExtras(intent)
         }
     }
 
@@ -321,12 +368,12 @@ class SpeechRecognizerClientTest {
 
         assertEquals("en-US", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         assertNoLanguageDetectionOrSwitchExtras(intent)
-        assertPreferOfflineAndSilenceExtras(intent)
+        assertBaseExtras(intent)
     }
 
     @Test
     fun `silence timeout constant is 2500 milliseconds`() {
-        assertEquals(2500L, SILENCE_TIMEOUT_MS)
+        assertEquals(2500, SILENCE_TIMEOUT_MS)
     }
 
     @Test
@@ -364,7 +411,7 @@ class SpeechRecognizerClientTest {
         val downloadIntent = shadow.latestModelDownloadIntent
         assertNotNull(downloadIntent)
         assertEquals("ru-RU", downloadIntent!!.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
-        assertPreferOfflineAndSilenceExtras(downloadIntent)
+        assertBaseExtras(downloadIntent)
     }
 
     @Test

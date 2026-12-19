@@ -351,7 +351,6 @@ fun DescriptionEditorDialog(
                                                     relativePath = block.relativePath,
                                                     durationMs = block.durationMs,
                                                     voiceNoteStore = voiceStore,
-                                                    title = block.title,
                                                 )
                                                 BasicTextField(
                                                     value = block.title,

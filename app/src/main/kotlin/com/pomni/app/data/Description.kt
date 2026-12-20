@@ -122,3 +122,32 @@ fun decodeReminderDescription(reminder: Reminder): List<DescriptionBlock> {
     }
     return blocks
 }
+
+/** Переключает чекпоинт с указанным индексом среди всех блоков описания. */
+fun toggleChecklistItem(blocks: List<DescriptionBlock>, index: Int, checked: Boolean): List<DescriptionBlock> =
+    blocks.mapIndexed { i, block ->
+        if (i == index && block is DescriptionBlock.ChecklistItem) block.copy(checked = checked) else block
+    }
+
+/** Добавляет новый чекпоинт-подзадачу в конец описания (пустой текст игнорируется). */
+fun addChecklistItem(blocks: List<DescriptionBlock>, text: String): List<DescriptionBlock> {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return blocks
+    return blocks + DescriptionBlock.ChecklistItem(trimmed)
+}
+
+/** Меняет текст чекпоинта с указанным индексом среди всех блоков описания. */
+fun setChecklistItemText(blocks: List<DescriptionBlock>, index: Int, text: String): List<DescriptionBlock> =
+    blocks.mapIndexed { i, block ->
+        if (i == index && block is DescriptionBlock.ChecklistItem) block.copy(text = text) else block
+    }
+
+/** Удаляет блок описания по индексу (используется для удаления подзадачи). */
+fun removeDescriptionBlock(blocks: List<DescriptionBlock>, index: Int): List<DescriptionBlock> =
+    blocks.filterIndexed { i, _ -> i != index }
+
+/** Отмечает все чекпоинты-подзадачи одним значением, не трогая остальные блоки. */
+fun markAllChecklistItems(blocks: List<DescriptionBlock>, checked: Boolean = true): List<DescriptionBlock> =
+    blocks.map { block ->
+        if (block is DescriptionBlock.ChecklistItem) block.copy(checked = checked) else block
+    }

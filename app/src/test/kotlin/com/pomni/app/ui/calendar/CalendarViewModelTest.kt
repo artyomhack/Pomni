@@ -1,5 +1,7 @@
 package com.pomni.app.ui.calendar
 
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.testutil.FakeReminderRepository
 import com.pomni.app.testutil.MainDispatcherRule
@@ -279,5 +281,143 @@ class CalendarViewModelTest {
 
         assertEquals(YearMonth.of(2030, 10), state().month)
         assertEquals(LocalDate.of(2030, 10, 5), state().selectedDay)
+    }
+
+    @Test
+    fun `setCompleted marks active reminder completed`() {
+        repository.seed(
+            Reminder(id = 1, text = "A", dueAtUtc = epoch("2030-07-16T09:00:00Z"), isCompleted = false, createdAtUtc = 1),
+        )
+        advance()
+
+        viewModel.setCompleted(1, true)
+        advance()
+
+        assertTrue(repository.currentReminders().single { it.id == 1L }.isCompleted)
+    }
+
+    @Test
+    fun `updateDescription updates reminder description in repository`() {
+        repository.seed(
+            Reminder(
+                id = 1,
+                text = "A",
+                dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+                isCompleted = false,
+                description = "old",
+                createdAtUtc = 1,
+            ),
+        )
+        advance()
+
+        viewModel.updateDescription(1, "new")
+        advance()
+
+        assertEquals("new", repository.currentReminders().single { it.id == 1L }.description)
+    }
+
+    @Test
+    fun `completeReminder with markSubtasksDone checks all subtasks and completes`() {
+        repository.seed(
+            Reminder(
+                id = 2,
+                text = "S",
+                dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+                isCompleted = false,
+                description = DescriptionCodec.encode(
+                    listOf(
+                        DescriptionBlock.ChecklistItem("A", checked = false),
+                        DescriptionBlock.Paragraph("P"),
+                        DescriptionBlock.ChecklistItem("B", checked = false),
+                    ),
+                ),
+                createdAtUtc = 1,
+            ),
+        )
+        advance()
+
+        viewModel.completeReminder(2, markSubtasksDone = true)
+        advance()
+
+        val updated = repository.currentReminders().single { it.id == 2L }
+        assertTrue(updated.isCompleted)
+        val blocks = DescriptionCodec.decode(updated.description)
+        assertEquals(
+            listOf(true, true),
+            blocks.filterIsInstance<DescriptionBlock.ChecklistItem>().map { it.checked },
+        )
+        assertEquals(1, blocks.count { it is DescriptionBlock.Paragraph })
+    }
+
+    @Test
+    fun `completeReminder without marking keeps subtasks unchecked`() {
+        repository.seed(
+            Reminder(
+                id = 2,
+                text = "S",
+                dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+                isCompleted = false,
+                description = DescriptionCodec.encode(
+                    listOf(DescriptionBlock.ChecklistItem("A", checked = false)),
+                ),
+                createdAtUtc = 1,
+            ),
+        )
+        advance()
+
+        viewModel.completeReminder(2, markSubtasksDone = false)
+        advance()
+
+        val updated = repository.currentReminders().single { it.id == 2L }
+        assertTrue(updated.isCompleted)
+        assertEquals(
+            listOf(false),
+            DescriptionCodec.decode(updated.description)
+                .filterIsInstance<DescriptionBlock.ChecklistItem>()
+                .map { it.checked },
+        )
+    }
+
+    @Test
+    fun `completeReminder saves optional completion comment`() {
+        repository.seed(
+            Reminder(
+                id = 3,
+                text = "Обычное",
+                dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+                isCompleted = false,
+                createdAtUtc = 1,
+            ),
+        )
+        advance()
+
+        viewModel.completeReminder(3, markSubtasksDone = false, comment = "  Сделано  ")
+        advance()
+
+        val updated = repository.currentReminders().single { it.id == 3L }
+        assertTrue(updated.isCompleted)
+        assertEquals("Сделано", updated.completionComment)
+    }
+
+    @Test
+    fun `completeWithPhoto passes photos to repository and completes reminder`() {
+        repository.seed(
+            Reminder(
+                id = 1,
+                text = "A",
+                dueAtUtc = epoch("2030-07-16T09:00:00Z"),
+                isCompleted = false,
+                requirePhotoConfirmation = true,
+                createdAtUtc = 1,
+            ),
+        )
+        advance()
+
+        val result = viewModel.completeWithPhoto(1, listOf("photo1.jpg", "photo2.jpg"))
+        advance()
+
+        assertTrue(result)
+        assertEquals(listOf(1L to listOf("photo1.jpg", "photo2.jpg")), repository.completeCalls)
+        assertTrue(repository.currentReminders().single { it.id == 1L }.isCompleted)
     }
 }

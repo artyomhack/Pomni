@@ -18,11 +18,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.pomni.app.data.TopicIconBitmapCache
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Topic
 import com.pomni.app.ui.personalization.TopicColors
@@ -36,14 +38,26 @@ fun TopicAvatar(
     iconStore: TopicIconStorage,
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    showBackground: Boolean = true,
 ) {
     val container = TopicColors.container(colorKey)
     val accent = TopicColors.accent(colorKey)
-    val bitmap by produceState<Bitmap?>(initialValue = null, customIconPath) {
-        value = if (!customIconPath.isNullOrBlank()) {
-            iconStore.loadBitmap(customIconPath, 128)
+    val customPath = customIconPath?.takeIf { it.isNotBlank() }
+    val bitmap by produceState<Bitmap?>(
+        initialValue = TopicIconBitmapCache.get(customPath),
+        customPath,
+    ) {
+        if (customPath != null) {
+            val cached = TopicIconBitmapCache.get(customPath)
+            if (cached != null) {
+                value = cached
+            } else {
+                val loaded = iconStore.loadBitmap(customPath, TopicIconBitmapCache.TARGET_PX)
+                if (loaded != null) TopicIconBitmapCache.put(customPath, loaded)
+                value = loaded
+            }
         } else {
-            null
+            value = null
         }
     }
     val loaded = bitmap
@@ -51,23 +65,29 @@ fun TopicAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(container),
+            .background(if (showBackground) container else Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
-        if (customIconPath != null && loaded != null) {
-            Image(
-                bitmap = loaded.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(size * 0.58f),
-            )
-        } else {
-            Icon(
-                painter = painterResource(TopicIcons.iconRes(iconKey)),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(size * 0.55f),
-            )
+        when {
+            customPath != null && loaded != null -> {
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(size * 0.58f),
+                )
+            }
+            // Пока пользовательская иконка грузится, не показываем дефолтную — иначе
+            // на переходе между экранами она «мигает» чужой иконкой/цветом.
+            customPath != null -> Unit
+            else -> {
+                Icon(
+                    painter = painterResource(TopicIcons.iconRes(iconKey)),
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(size * 0.55f),
+                )
+            }
         }
     }
 }

@@ -2,9 +2,12 @@ package com.pomni.app.ui.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.decodeReminderDescription
+import com.pomni.app.data.markAllChecklistItems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +82,34 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
             } catch (_: PhotoRequiredException) {
                 // Напоминание с фото-подтверждением нельзя выполнить без снимка.
             }
+        }
+    }
+
+    /** Выполняет напоминание, по желанию закрыв подзадачи и сохранив комментарий о выполнении. */
+    fun completeReminder(id: Long, markSubtasksDone: Boolean, comment: String? = null) {
+        viewModelScope.launch {
+            if (markSubtasksDone) markAllSubtasksDoneInternal(id)
+            try {
+                repository.setCompleted(id, true)
+            } catch (_: PhotoRequiredException) {
+                // Напоминание с фото-подтверждением нельзя выполнить без снимка.
+                return@launch
+            }
+            if (!comment.isNullOrBlank()) repository.updateCompletionComment(id, comment)
+        }
+    }
+
+    /** Закрывает все подзадачи в описании напоминания. */
+    fun markSubtasksDone(id: Long) {
+        viewModelScope.launch { markAllSubtasksDoneInternal(id) }
+    }
+
+    private suspend fun markAllSubtasksDoneInternal(id: Long) {
+        val current = repository.getReminder(id) ?: return
+        val blocks = decodeReminderDescription(current)
+        val updated = markAllChecklistItems(blocks)
+        if (updated != blocks) {
+            repository.updateReminder(current.copy(description = DescriptionCodec.encode(updated)))
         }
     }
 

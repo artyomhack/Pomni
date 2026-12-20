@@ -2,8 +2,12 @@ package com.pomni.app.ui.calendar
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.decodeReminderDescription
+import com.pomni.app.data.markAllChecklistItems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -87,6 +92,54 @@ class CalendarViewModel(
             repository.updateCompletionComment(id, comment)
         }
     }
+
+    fun setCompleted(id: Long, completed: Boolean) {
+        viewModelScope.launch {
+            try {
+                repository.setCompleted(id, completed)
+            } catch (_: PhotoRequiredException) {
+                // Напоминание с фото-подтверждением нельзя выполнить без снимка.
+            }
+        }
+    }
+
+    fun updateDescription(id: Long, description: String?) {
+        viewModelScope.launch {
+            val current = repository.getReminder(id) ?: return@launch
+            repository.updateReminder(current.copy(description = description))
+        }
+    }
+
+    /** Выполняет напоминание, по желанию закрыв подзадачи и сохранив комментарий о выполнении. */
+    fun completeReminder(id: Long, markSubtasksDone: Boolean, comment: String? = null) {
+        viewModelScope.launch {
+            if (markSubtasksDone) markAllSubtasksDoneInternal(id)
+            try {
+                repository.setCompleted(id, true)
+            } catch (_: PhotoRequiredException) {
+                // Напоминание с фото-подтверждением нельзя выполнить без снимка.
+                return@launch
+            }
+            if (!comment.isNullOrBlank()) repository.updateCompletionComment(id, comment)
+        }
+    }
+
+    /** Закрывает все подзадачи в описании напоминания. */
+    fun markSubtasksDone(id: Long) {
+        viewModelScope.launch { markAllSubtasksDoneInternal(id) }
+    }
+
+    private suspend fun markAllSubtasksDoneInternal(id: Long) {
+        val current = repository.getReminder(id) ?: return
+        val blocks = decodeReminderDescription(current)
+        val updated = markAllChecklistItems(blocks)
+        if (updated != blocks) {
+            repository.updateReminder(current.copy(description = DescriptionCodec.encode(updated)))
+        }
+    }
+
+    fun completeWithPhoto(id: Long, photoPaths: List<String>): Boolean =
+        runBlocking { repository.completeReminder(id, photoPaths) }
 
     fun deleteReminder(id: Long) {
         viewModelScope.launch {

@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.ui.theme.PomniTheme
@@ -38,7 +40,7 @@ class PhotoSelectionDialogTest {
                     initialPhotos = emptyList(),
                     photoStore = photoStore,
                     onDismiss = {},
-                    onConfirm = {},
+                    onConfirm = { _, _ -> },
                 )
             }
         }
@@ -57,7 +59,7 @@ class PhotoSelectionDialogTest {
                     initialPhotos = listOf("photos/a.jpg", "photos/b.jpg"),
                     photoStore = photoStore,
                     onDismiss = {},
-                    onConfirm = { confirmed = it },
+                    onConfirm = { photos, _ -> confirmed = photos },
                 )
             }
         }
@@ -75,7 +77,76 @@ class PhotoSelectionDialogTest {
     }
 
     @Test
-    fun `limit five disables camera and gallery buttons`() {
+    fun `comment block is shown only when requested and confirm returns trimmed comment`() {
+        var confirmedPhotos: List<String>? = null
+        var confirmedComment: String? = null
+        composeRule.setContent {
+            PomniTheme {
+                PhotoSelectionDialog(
+                    reminderId = 1L,
+                    initialPhotos = listOf("photos/a.jpg"),
+                    photoStore = photoStore,
+                    onDismiss = {},
+                    onConfirm = { photos, comment ->
+                        confirmedPhotos = photos
+                        confirmedComment = comment
+                    },
+                    showComment = true,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_comment").performScrollTo().performTextInput("  Готово  ")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_comment_counter").assertTextEquals("10/500")
+        composeRule.onNodeWithTag("photo_picker_confirm").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("photos/a.jpg"), confirmedPhotos)
+        assertEquals("Готово", confirmedComment)
+    }
+
+    @Test
+    fun `add tile opens source chooser with camera and gallery`() {
+        composeRule.setContent {
+            PomniTheme {
+                PhotoSelectionDialog(
+                    reminderId = 1L,
+                    initialPhotos = emptyList(),
+                    photoStore = photoStore,
+                    onDismiss = {},
+                    onConfirm = { _, _ -> },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_camera").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo_picker_gallery").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo_picker_source_cancel").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_camera").assertDoesNotExist()
+    }
+
+    @Test
+    fun `comment block is hidden by default`() {
+        composeRule.setContent {
+            PomniTheme {
+                PhotoSelectionDialog(
+                    reminderId = 1L,
+                    initialPhotos = listOf("photos/a.jpg"),
+                    photoStore = photoStore,
+                    onDismiss = {},
+                    onConfirm = { _, _ -> },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_comment").assertDoesNotExist()
+    }
+
+    @Test
+    fun `limit five hides add tile`() {
         val photos = (1..5).map { "photos/$it.jpg" }
         composeRule.setContent {
             PomniTheme {
@@ -84,14 +155,14 @@ class PhotoSelectionDialogTest {
                     initialPhotos = photos,
                     photoStore = photoStore,
                     onDismiss = {},
-                    onConfirm = {},
+                    onConfirm = { _, _ -> },
                 )
             }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("photo_picker_counter").assertTextEquals("5 из 5")
-        composeRule.onNodeWithTag("photo_picker_camera").assertIsNotEnabled()
-        composeRule.onNodeWithTag("photo_picker_gallery").assertIsNotEnabled()
+        composeRule.onNodeWithTag("photo_picker_add").assertDoesNotExist()
+        composeRule.onNodeWithTag("photo_picker_remove_4").assertExists()
     }
 
     @Test
@@ -105,7 +176,7 @@ class PhotoSelectionDialogTest {
                     initialPhotos = listOf(path),
                     photoStore = photoStore,
                     onDismiss = {},
-                    onConfirm = {},
+                    onConfirm = { _, _ -> },
                 )
             }
         }

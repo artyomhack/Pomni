@@ -283,4 +283,30 @@ class CalendarDataTest {
         assertEquals(setOf(LocalDate.of(2030, 7, 16)), groupActiveByDay(listOf(active, done), utc).keys)
         assertTrue(groupActiveByDay(emptyList(), utc).isEmpty())
     }
+
+    // --- formatRelativeDuration ---
+
+    private fun minutes(value: Long): Long = value * 60_000L
+
+    @Test
+    fun `formatRelativeDuration formats hours and minutes`() {
+        assertEquals("3 ч 20 мин", formatRelativeDuration(minutes(200)))
+        assertEquals("1 ч", formatRelativeDuration(minutes(60)))
+        assertEquals("45 мин", formatRelativeDuration(minutes(45)))
+        assertEquals("1 ч 1 мин", formatRelativeDuration(minutes(61)))
+    }
+
+    @Test
+    fun `formatRelativeDuration formats days`() {
+        assertEquals("1 дн.", formatRelativeDuration(minutes(24 * 60)))
+        assertEquals("2 дн. 4 ч", formatRelativeDuration(minutes((2 * 24 + 4) * 60)))
+        assertEquals("2 дн. 4 ч", formatRelativeDuration(minutes((2 * 24 + 4) * 60 + 59)))
+    }
+
+    @Test
+    fun `formatRelativeDuration returns null for less than a minute or negative`() {
+        assertNull(formatRelativeDuration(59_000L))
+        assertNull(formatRelativeDuration(0L))
+        assertNull(formatRelativeDuration(-1L))
+    }
 }

@@ -36,9 +36,11 @@ fun CompletionCommentDialog(
     skipLabel: String,
     onSkip: () -> Unit,
     onSave: (String) -> Unit,
+    onDismiss: () -> Unit = onSkip,
 ) {
     var text by rememberSaveable { mutableStateOf(initialText) }
-    Dialog(onDismissRequest = onSkip) {
+    // Тап вне окна/«Назад» — просто скрываем комментарий, не выполняя напоминание.
+    Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,

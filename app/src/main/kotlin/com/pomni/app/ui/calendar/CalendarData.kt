@@ -24,6 +24,26 @@ fun groupActiveByDay(active: List<Reminder>, zone: ZoneId): Map<LocalDate, List<
         .sortedWith(compareBy<Reminder> { it.dueAtUtc }.thenBy { it.id })
         .groupBy { Instant.ofEpochMilli(it.dueAtUtc).atZone(zone).toLocalDate() }
 
+/**
+ * Длительность интервала в человекочитаемом виде («3 ч 20 мин», «2 дн. 4 ч»).
+ * Возвращает null для интервала меньше минуты.
+ */
+fun formatRelativeDuration(diffMillis: Long): String? {
+    if (diffMillis < 0) return null
+    val totalMinutes = diffMillis / 60_000
+    if (totalMinutes < 1) return null
+    val days = totalMinutes / (24 * 60)
+    val hours = (totalMinutes % (24 * 60)) / 60
+    val minutes = totalMinutes % 60
+    return when {
+        days > 0 && hours > 0 -> "$days дн. $hours ч"
+        days > 0 -> "$days дн."
+        hours > 0 && minutes > 0 -> "$hours ч $minutes мин"
+        hours > 0 -> "$hours ч"
+        else -> "$minutes мин"
+    }
+}
+
 fun monthGrid(month: YearMonth): List<LocalDate?> {
     val firstDay = month.atDay(1)
     val gridStart = firstDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

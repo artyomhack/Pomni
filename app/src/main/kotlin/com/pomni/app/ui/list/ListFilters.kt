@@ -35,6 +35,9 @@ fun filterReminders(
     matchesDay && matchesTopic && matchesUrgency
 }
 
+fun completedOnDayCount(completed: List<Reminder>, day: LocalDate, zone: ZoneId): Int =
+    completed.count { it.isCompleted && localDate(it.completedAtUtc ?: it.dueAtUtc, zone) == day }
+
 fun groupCompletedByDay(completed: List<Reminder>, zone: ZoneId): List<CompletedDayGroup> =
     completed
         .groupBy { localDate(it.completedAtUtc ?: it.dueAtUtc, zone) }

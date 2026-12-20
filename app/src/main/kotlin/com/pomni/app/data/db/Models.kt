@@ -53,6 +53,7 @@ data class Reminder(
     val descriptionVoicePath: String? = null,
     val descriptionVoiceDurationMs: Long? = null,
     val completionPhotoPath: String? = null,
+    val completionPhotoPaths: List<String> = emptyList(),
     val createdAtUtc: Long,
     val completedAtUtc: Long? = null,
     val completionComment: String? = null,
@@ -61,3 +62,9 @@ data class Reminder(
 /** Идентификаторы тематик напоминания: новые множественные + fallback на старое одиночное поле. */
 val Reminder.resolvedTopicIds: List<Long>
     get() = topicIds.ifEmpty { listOfNotNull(topicId) }
+
+/** Фото выполнения: новый список + fallback на старое одиночное поле. */
+val Reminder.resolvedCompletionPhotoPaths: List<String>
+    get() = completionPhotoPaths.ifEmpty {
+        listOfNotNull(completionPhotoPath?.takeIf { it.isNotBlank() })
+    }

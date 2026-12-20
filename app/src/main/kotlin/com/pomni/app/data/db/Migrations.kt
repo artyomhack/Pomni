@@ -36,3 +36,13 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
         db.execSQL("UPDATE reminders SET topicIds = CAST(topicId AS TEXT) WHERE topicId IS NOT NULL")
     }
 }
+
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminders ADD COLUMN completionPhotoPaths TEXT NOT NULL DEFAULT ''")
+        db.execSQL(
+            "UPDATE reminders SET completionPhotoPaths = completionPhotoPath " +
+                "WHERE completionPhotoPath IS NOT NULL AND completionPhotoPath != ''",
+        )
+    }
+}

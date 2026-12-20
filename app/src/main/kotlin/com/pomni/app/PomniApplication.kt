@@ -2,15 +2,18 @@ package com.pomni.app
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.room.Room
 import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.TopicIconBitmapCache
 import com.pomni.app.data.TopicIconStore
 import com.pomni.app.data.db.MIGRATION_1_2
 import com.pomni.app.data.db.MIGRATION_2_3
 import com.pomni.app.data.db.MIGRATION_3_4
 import com.pomni.app.data.db.MIGRATION_4_5
+import com.pomni.app.data.db.MIGRATION_5_6
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
@@ -25,9 +28,21 @@ import com.pomni.app.speech.SpeechToText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Состояние стартовой предзагрузки: прогресс 0..1 и готовность показать приложение. */
+data class StartupState(
+    val progress: Float = 0f,
+    val ready: Boolean = false,
+)
 
 class PomniApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -40,9 +55,7 @@ class PomniApplication : Application() {
         container = AppContainer(this)
         container.notifier.ensureChannel()
         applicationScope.launch {
-            container.localRepository.ensureDefaultTopics()
-            container.photoStore.deleteEmptyPhotos()
-            container.reminderRescheduler.rescheduleAll()
+            container.runStartup()
         }
     }
 }
@@ -76,10 +89,62 @@ class AppContainer(application: Application) {
 
     val reminderRescheduler: ReminderRescheduler =
         ReminderRescheduler(localRepository, scheduler, clock, zone)
+
+    private val _startupState = MutableStateFlow(StartupState())
+    val startupState: StateFlow<StartupState> = _startupState.asStateFlow()
+    private val startupStarted = AtomicBoolean(false)
+
+    /**
+     * Предзагрузка перед показом приложения: открывает БД и миграции, досевает недостающие
+     * базовые тематики, чистит пустые фото, перепланирует будильники и прогревает иконки тем.
+     * Минимальная длительность нужна, чтобы стартовый баннер не мигал на быстрых устройствах.
+     */
+    suspend fun runStartup() {
+        if (!startupStarted.compareAndSet(false, true)) return
+        val startedAt = SystemClock.elapsedRealtime()
+        fun update(progress: Float) {
+            _startupState.value = StartupState(progress = progress, ready = false)
+        }
+        update(0.2f)
+        try {
+            localRepository.ensureDefaultTopics()
+        } catch (_: Exception) {
+            // Приложение всё равно должно открыться; ошибки БД проявятся в обычных экранах.
+        }
+        update(0.4f)
+        try {
+            photoStore.deleteEmptyPhotos()
+        } catch (_: Exception) {
+        }
+        update(0.55f)
+        try {
+            reminderRescheduler.rescheduleAll()
+        } catch (_: Exception) {
+        }
+        update(0.75f)
+        try {
+            val topics = localRepository.observeTopics().first()
+            topics.forEach { topic ->
+                TopicIconBitmapCache.preload(topicIconStore, topic.customIconPath)
+            }
+        } catch (_: Exception) {
+        }
+        update(0.9f)
+        val elapsed = SystemClock.elapsedRealtime() - startedAt
+        if (elapsed < MIN_STARTUP_MS) delay(MIN_STARTUP_MS - elapsed)
+        update(1f)
+        delay(180)
+        _startupState.value = StartupState(progress = 1f, ready = true)
+    }
+
+    private companion object {
+        // Баннер держим чуть дольше, чтобы прогресс и подпись успели прочитаться.
+        const val MIN_STARTUP_MS = 1200L
+    }
 }
 
 /** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
 internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
     Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .build()

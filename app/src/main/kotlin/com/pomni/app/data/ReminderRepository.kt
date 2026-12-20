@@ -35,7 +35,10 @@ interface ReminderRepository {
 
     suspend fun updateReminder(reminder: Reminder)
 
-    suspend fun completeReminder(id: Long, photoPath: String?): Boolean
+    suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean
+
+    suspend fun completeReminder(id: Long, photoPath: String?): Boolean =
+        completeReminder(id, listOfNotNull(photoPath?.takeIf { it.isNotBlank() }))
 
     suspend fun setCompleted(id: Long, completed: Boolean)
 

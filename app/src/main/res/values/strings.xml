@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pomni</string>
+    <string name="loading_tagline">Комфортное пространство для твоих дел</string>
 
     <!-- Список напоминаний -->
     <string name="add_symbol">+</string>
     <string name="empty_state">Пока нет напоминаний</string>
     <string name="show_completed">Показывать выполненные</string>
+    <string name="list_today_heading">На сегодня</string>
+    <string name="list_day_heading">На %1$s</string>
     <string name="completed_section">Выполненные</string>
     <string name="status_completed">Выполнено</string>
     <string name="overdue">Просрочено</string>
@@ -38,16 +41,30 @@
     <string name="topic_new_label">Новая тема</string>
 
     <!-- Форма напоминания -->
-    <string name="require_photo_label">Нужно фото-подтверждение</string>
+    <string name="require_photo_label">Фото-подтверждение</string>
     <string name="text_field_label">Текст напоминания</string>
     <string name="required_mark">*</string>
     <string name="text_error_empty">Введите текст напоминания</string>
     <string name="text_error_too_long">Текст должен быть не длиннее 500 символов</string>
-    <string name="due_field_label">Дата и время</string>
+    <string name="due_field_label">Планируемые дата и время</string>
     <string name="date_strip_more">Дальше</string>
     <string name="topic_clear_symbol">×</string>
     <string name="topic_clear">Очистить тему</string>
     <string name="due_field_placeholder">выберите дату и время</string>
+    <string name="date_field_label">Дата</string>
+    <string name="time_field_label">Время</string>
+    <string name="description_empty_value">Добавить описание</string>
+    <string name="description_add_action">Добавить</string>
+    <string name="description_voice_summary_one">голосовая заметка %1$s</string>
+    <string name="description_voice_summary_many">голосовых заметок: %1$d · %2$s</string>
+    <string name="description_checklist_summary_one">%1$d пункт</string>
+    <string name="description_checklist_summary_few">%1$d пункта</string>
+    <string name="description_checklist_summary_many">%1$d пунктов</string>
+    <string name="time_picker_title">Время</string>
+    <string name="time_picker_done">Готово · %1$s</string>
+    <string name="time_picker_morning">Утро 09:00</string>
+    <string name="time_picker_day">День 14:00</string>
+    <string name="time_picker_evening">Вечер 18:00</string>
     <string name="due_error_required">Выберите дату и время</string>
     <string name="due_error_in_past">Дата и время уже прошли</string>
     <string name="save">Сохранить</string>
@@ -91,8 +108,13 @@
     <string name="speech_download_needs_internet">Для скачивания офлайн-пакетов нужен интернет. Включите интернет и нажмите «Скачать пакеты» ещё раз.</string>
 
     <!-- Нижняя навигация -->
-    <string name="tab_reminders">Напоминания</string>
+    <string name="tab_reminders">Задачи</string>
     <string name="tab_calendar">Календарь</string>
+    <string name="tab_archive">Архив</string>
+
+    <!-- Архив выполненных -->
+    <string name="archive_title">Архив</string>
+    <string name="archive_empty">Пока нет выполненных напоминаний</string>
 
     <!-- Календарь-архив -->
     <string name="calendar_title">Календарь</string>
@@ -187,6 +209,7 @@
     <string name="description_voice_rerecord">Перезаписать</string>
     <string name="description_voice_play">▶</string>
     <string name="description_voice_stop_play">■</string>
+    <string name="description_voice_play_action">Воспроизвести</string>
     <string name="description_voice_error">Не удалось записать голосовое (проверьте доступ к микрофону)</string>
     <string name="description_voice_note">Голосовая заметка</string>
     <string name="description_voice_title_hint">Подпись…</string>
@@ -205,4 +228,53 @@
     <string name="topic_error_icon_invalid">Не удалось прочитать изображение</string>
     <string name="topic_error_icon_save">Не удалось сохранить иконку</string>
     <string name="topic_error_save">Не удалось сохранить тематику</string>
+    <string name="completion_photos_title">Фото выполнения</string>
+    <string name="return_to_active_label">Вернуть в выполнение</string>
+    <string name="return_to_active_hint">Доступно, если дата не раньше сегодняшней</string>
+    <string name="return_to_active_due_hint">Напоминание вернётся в активные и будет запланировано на эти дату и время</string>
+    <string name="completion_photos_add">Добавить фото</string>
+    <string name="completion_photos_edit">Изменить фото</string>
+    <string name="photo_picker_title">Фото выполнения</string>
+    <string name="photo_picker_complete_title">Фото-подтверждение</string>
+    <string name="photo_picker_add_title">Добавить фото</string>
+    <string name="photo_picker_complete">Отметить как выполненное</string>
+    <string name="comment_counter">%1$d/%2$d</string>
+    <string name="subtasks_title">Подзадачи</string>
+    <string name="subtasks_add_hint">Добавить подзадачу…</string>
+    <string name="subtasks_progress">%1$d из %2$d</string>
+    <string name="subtasks_short_progress">%1$d/%2$d</string>
+    <string name="subtasks_delete">Удалить подзадачу</string>
+    <string name="subtasks_add">Добавить подзадачу</string>
+    <string name="subtasks_complete_title">Не все подзадачи выполнены</string>
+    <string name="subtasks_complete_message">Выполнено %1$d из %2$d. Что сделать с оставшимися подзадачами?</string>
+    <string name="subtasks_complete_mark_all">Отметить всё и выполнить</string>
+    <string name="subtasks_complete_as_is">Выполнить как есть</string>
+    <string name="subtasks_complete_back">Вернуться</string>
+    <string name="day_tomorrow">Завтра</string>
+    <string name="photo_picker_counter">%1$d из %2$d</string>
+    <string name="photo_picker_empty">Сделайте фото или выберите из галереи (до 5)</string>
+    <string name="photo_picker_camera">Сделать фото</string>
+    <string name="photo_picker_gallery">Из галереи</string>
+    <string name="photo_picker_confirm">Готово</string>
+    <string name="photo_picker_remove">Удалить фото</string>
+    <string name="photo_picker_error">Не удалось добавить фото</string>
+    <string name="calendar_detail_edit">Редактировать</string>
+    <string name="calendar_detail_delete">Удалить</string>
+    <string name="calendar_detail_save_photo">Сохранить фото</string>
+    <string name="photo_expand">Развернуть фото</string>
+    <string name="calendar_photo_saved">Фото сохранено в галерею</string>
+    <string name="calendar_photo_save_error">Не удалось сохранить фото</string>
+    <string name="calendar_detail_completed_at">Выполнено</string>
+    <string name="calendar_saving_photo">Сохраняем…</string>
+    <string name="calendar_today">Сегодня</string>
+    <string name="calendar_detail_planned_for">Запланировано</string>
+    <string name="calendar_detail_due_now">Сейчас</string>
+    <string name="calendar_detail_due_soon">Через %1$s</string>
+    <string name="calendar_detail_overdue_for">Просрочено: %1$s</string>
+    <string name="calendar_detail_on_time">В срок</string>
+    <string name="calendar_detail_late">С опозданием</string>
+    <string name="calendar_detail_late_for">Опоздание на %1$s</string>
+    <string name="calendar_detail_complete">Выполнить</string>
+    <string name="calendar_detail_complete_with_photo">Выполнить с фото</string>
+    <string name="calendar_detail_need_photo">Нужно фото</string>
 </resources>

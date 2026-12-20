@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.decodeReminderDescription
+import com.pomni.app.data.normalizeCompletionPhotoPaths
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Instant
 
 class ReminderEditViewModel(
     private val repository: ReminderRepository,
@@ -29,10 +33,20 @@ class ReminderEditViewModel(
 
     private var loadedReminder: Reminder? = null
     private var loadedDueAtUtc: Long? = null
+    private var allowPastDue = false
+
+    private fun isReturnToActiveAllowed(dueAtUtc: Long?): Boolean {
+        val value = dueAtUtc ?: return false
+        val zone = clock.zone
+        val today = Instant.ofEpochMilli(clock.millis()).atZone(zone).toLocalDate()
+        val dueDate = Instant.ofEpochMilli(value).atZone(zone).toLocalDate()
+        return !dueDate.isBefore(today)
+    }
     private var topicsJob: Job? = null
     private var saveJob: Job? = null
 
-    fun start(reminderId: Long?) {
+    fun start(reminderId: Long?, allowPastDue: Boolean = false) {
+        this.allowPastDue = allowPastDue
         topicsJob?.cancel()
         topicsJob = viewModelScope.launch {
             repository.observeTopics().collect { topics ->
@@ -69,6 +83,19 @@ class ReminderEditViewModel(
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
                     description = decodeReminderDescription(reminder),
+                    isCompleted = reminder.isCompleted,
+                    completionPhotos = reminder.resolvedCompletionPhotoPaths,
+                    originalCompletionPhotos = reminder.resolvedCompletionPhotoPaths,
+                    completionComment = reminder.completionComment.orEmpty(),
+                    returnToActive = false,
+                    returnToActiveAllowed = reminder.isCompleted &&
+                        isReturnToActiveAllowed(reminder.dueAtUtc),
+                    uncompletedOnSave = false,
+                    calendarDateUtc = if (reminder.isCompleted) {
+                        reminder.completedAtUtc ?: reminder.dueAtUtc
+                    } else {
+                        reminder.dueAtUtc
+                    },
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
@@ -85,7 +112,22 @@ class ReminderEditViewModel(
     }
 
     fun onDueAtChange(dueAtUtc: Long) {
-        _uiState.update { it.copy(dueAtUtc = dueAtUtc) }
+        _uiState.update { state ->
+            val allowed = state.isCompleted && isReturnToActiveAllowed(dueAtUtc)
+            state.copy(
+                dueAtUtc = dueAtUtc,
+                returnToActiveAllowed = allowed,
+                returnToActive = if (allowed) state.returnToActive else false,
+            )
+        }
+    }
+
+    fun onReturnToActiveChange(checked: Boolean) {
+        _uiState.update { state ->
+            if (!state.isCompleted) return@update state
+            if (checked && !state.returnToActiveAllowed) return@update state
+            state.copy(returnToActive = checked)
+        }
     }
 
     fun onUrgencyChange(urgency: Urgency) {
@@ -140,6 +182,18 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(description = blocks) }
     }
 
+    fun onCompletionPhotosChange(paths: List<String>) {
+        _uiState.update { state ->
+            state.copy(
+                completionPhotos = normalizeCompletionPhotoPaths(paths).take(MAX_COMPLETION_PHOTOS),
+            )
+        }
+    }
+
+    fun onCompletionCommentChange(value: String) {
+        _uiState.update { it.copy(completionComment = value) }
+    }
+
     fun onTranscribedText(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
@@ -166,7 +220,9 @@ class ReminderEditViewModel(
         val dueAt = state.dueAtUtc
         val dueError = when {
             dueAt == null -> FormError.DUE_REQUIRED
-            dueAt <= now && (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
+            state.returnToActive && !state.returnToActiveAllowed -> FormError.DUE_IN_PAST
+            dueAt <= now && !allowPastDue && loadedReminder?.isCompleted != true &&
+                (loadedReminder == null || dueAt != loadedDueAtUtc) -> FormError.DUE_IN_PAST
             else -> null
         }
         val repeatDaysError = if (state.recurrence == Recurrence.CUSTOM_DAYS && state.repeatDays.isEmpty()) {
@@ -193,6 +249,9 @@ class ReminderEditViewModel(
                 if (current.recurrence == Recurrence.CUSTOM_DAYS) current.repeatDays else emptySet()
             val due = current.dueAtUtc ?: return@launch
             val existingId = loadedReminder?.id
+            val returningToActive = loadedReminder?.isCompleted == true &&
+                current.returnToActive && current.returnToActiveAllowed
+            var savedCalendarDateUtc: Long? = due
             if (existingId == null) {
                 repository.createReminder(
                     text = current.text.trim(),
@@ -212,6 +271,9 @@ class ReminderEditViewModel(
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
                 val fresh = repository.getReminder(existingId)
                 if (fresh != null) {
+                    val normalizedPhotos = normalizeCompletionPhotoPaths(current.completionPhotos)
+                        .take(MAX_COMPLETION_PHOTOS)
+                    val editingCompleted = loadedReminder?.isCompleted == true
                     val updated = fresh.copy(
                         text = current.text.trim(),
                         dueAtUtc = due,
@@ -225,10 +287,46 @@ class ReminderEditViewModel(
                         description = DescriptionCodec.encode(current.description),
                         descriptionVoicePath = null,
                         descriptionVoiceDurationMs = null,
+                        isCompleted = if (returningToActive) false else fresh.isCompleted,
+                        completionPhotoPath = if (returningToActive) {
+                            null
+                        } else if (editingCompleted) {
+                            normalizedPhotos.firstOrNull()
+                        } else {
+                            fresh.completionPhotoPath
+                        },
+                        completionPhotoPaths = if (returningToActive) {
+                            emptyList()
+                        } else if (editingCompleted) {
+                            normalizedPhotos
+                        } else {
+                            fresh.completionPhotoPaths
+                        },
+                        completionComment = if (returningToActive) {
+                            null
+                        } else if (editingCompleted) {
+                            current.completionComment.trim().takeIf { it.isNotEmpty() }
+                        } else {
+                            fresh.completionComment
+                        },
+                        // Если у выполненного изменили дату/время в форме — переносим запись
+                        // в календаре на выбранный день; иначе дата выполнения остаётся прежней.
+                        completedAtUtc = if (returningToActive) {
+                            null
+                        } else if (editingCompleted && due != loadedDueAtUtc) {
+                            due
+                        } else {
+                            fresh.completedAtUtc
+                        },
                     )
                     repository.updateReminder(updated)
                     loadedReminder = updated
                     loadedDueAtUtc = updated.dueAtUtc
+                    savedCalendarDateUtc = if (updated.isCompleted) {
+                        updated.completedAtUtc ?: updated.dueAtUtc
+                    } else {
+                        updated.dueAtUtc
+                    }
                 }
             }
             _uiState.update {
@@ -236,6 +334,12 @@ class ReminderEditViewModel(
                     textError = null,
                     dueAtError = null,
                     repeatDaysError = null,
+                    isCompleted = if (returningToActive) false else it.isCompleted,
+                    completionPhotos = if (returningToActive) emptyList() else it.completionPhotos,
+                    completionComment = if (returningToActive) "" else it.completionComment,
+                    returnToActive = if (returningToActive) false else it.returnToActive,
+                    uncompletedOnSave = returningToActive,
+                    calendarDateUtc = savedCalendarDateUtc,
                     isSaved = true,
                 )
             }

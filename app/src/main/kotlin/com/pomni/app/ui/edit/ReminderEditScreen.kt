@@ -1,32 +1,26 @@
 package com.pomni.app.ui.edit
-import com.pomni.app.ui.description.VoiceNotePlayer
-import com.pomni.app.ui.description.DescriptionEditorDialog
-import com.pomni.app.ui.description.DescriptionContent
-import com.pomni.app.data.DescriptionBlock
-import com.pomni.app.data.VoiceNoteStore
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -34,23 +28,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,25 +56,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.addChecklistItem
+import com.pomni.app.data.removeDescriptionBlock
+import com.pomni.app.data.setChecklistItemText
+import com.pomni.app.data.toggleChecklistItem
 import com.pomni.app.data.TopicIconStorage
+import com.pomni.app.data.VoiceNoteStore
 import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
-import com.pomni.app.ui.TopicAvatar
+import com.pomni.app.ui.PhotoSelectionDialog
+import com.pomni.app.ui.PhotoThumbnailView
 import com.pomni.app.ui.dayLabelRes
-import com.pomni.app.ui.theme.UrgencyColors
+import com.pomni.app.ui.description.DescriptionEditorDialog
+import com.pomni.app.ui.description.formatVoiceDuration
+import com.pomni.app.ui.formatShortDate
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
+import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.Clock
 import java.time.DayOfWeek
@@ -89,7 +93,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -98,35 +101,45 @@ fun ReminderEditScreen(
     viewModel: ReminderEditViewModel,
     iconStore: TopicIconStorage,
     onDone: (saved: Boolean) -> Unit,
+    allowPastDates: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
+    val photoStore = remember(context) { PhotoStore(context) }
     var descriptionEditorOpen by rememberSaveable { mutableStateOf(false) }
-
-    if (state.isLoading) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(title = { Text(stringResource(R.string.edit_title_existing)) })
-            },
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .padding(padding)
-                    .fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.testTag("edit_loading"))
+    var photoPickerOpen by rememberSaveable { mutableStateOf(false) }
+    val sessionCommitted = remember { mutableStateOf(false) }
+    val sessionAddedPhotos = remember { mutableSetOf<String>() }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!sessionCommitted.value) {
+                sessionAddedPhotos.forEach { photoStore.delete(it) }
             }
         }
+    }
+
+    if (state.isLoading) {
+        ReminderEditLoadingScreen(onCancel = { onDone(false) })
         return
     }
 
     LaunchedEffect(state.isSaved, state.isDeleted) {
         when {
-            state.isSaved -> onDone(true)
-            state.isDeleted -> onDone(false)
+            state.isSaved -> {
+                sessionCommitted.value = true
+                val filesToDelete = (state.originalCompletionPhotos - state.completionPhotos.toSet())
+                    .toMutableSet()
+                if (state.uncompletedOnSave) {
+                    filesToDelete.addAll(sessionAddedPhotos)
+                }
+                filesToDelete.forEach { photoStore.delete(it) }
+                onDone(true)
+            }
+            state.isDeleted -> {
+                sessionCommitted.value = true
+                onDone(false)
+            }
         }
     }
 
@@ -163,253 +176,396 @@ fun ReminderEditScreen(
     }
 
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault()) }
-    val density = LocalDensity.current
-    val popupOffset = remember(density) { IntOffset(0, with(density) { 56.dp.roundToPx() }) }
-
-    val textFieldLabel = "${stringResource(R.string.text_field_label)} ${stringResource(R.string.required_mark)}"
-    val dueFieldLabel = "${stringResource(R.string.due_field_label)} ${stringResource(R.string.required_mark)}"
-    val topicClearDescription = stringResource(R.string.topic_clear)
-    val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        selectedContainerColor = MaterialTheme.colorScheme.primary,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-    )
-
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
+    var recurrenceSheetOpen by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var newSubtaskText by rememberSaveable { mutableStateOf("") }
+    val timeText = remember(selectedTime) { String.format(Locale.ROOT, "%02d:%02d", selectedTime.hour, selectedTime.minute) }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            EditBottomBar(
+                showDelete = state.reminderId != null,
+                onDelete = { showDeleteDialog = true },
+                onSave = { viewModel.save() },
+            )
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(
                         if (state.reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
                     ),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.weight(1f),
                 )
-                if (state.reminderId != null) {
-                    IconButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier.testTag("delete_button"),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.delete),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                IconButton(
+                    onClick = { onDone(false) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .testTag("cancel_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.close),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+
+            EditCard {
+                Text(
+                    text = stringResource(R.string.text_field_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextField(
                     value = state.text,
                     onValueChange = viewModel::onTextChange,
-                    label = { Text(textFieldLabel) },
                     isError = state.textError != null,
                     supportingText = state.textError?.let { error ->
                         { Text(stringResource(errorRes(error))) }
                     },
-                    shape = MaterialTheme.shapes.medium,
-                    colors = pomniTextFieldColors(),
+                    textStyle = MaterialTheme.typography.titleLarge,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = pomniInlineTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("reminder_text_field"),
                 )
+            }
 
-                Text(text = stringResource(R.string.description_title), style = MaterialTheme.typography.titleSmall)
-                if (state.description.isEmpty()) {
-                    FormFieldButton(
-                        text = stringResource(R.string.description_add),
-                        onClick = { descriptionEditorOpen = true },
-                        modifier = Modifier.testTag("description_add_button"),
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { descriptionEditorOpen = true }
-                            .padding(12.dp)
-                            .testTag("description_preview"),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        DescriptionContent(
-                            blocks = state.description,
-                            voiceNoteStore = voiceNoteStore,
-                            modifier = Modifier.testTag("description_preview_content"),
-                        )
-                        Text(
-                            text = stringResource(R.string.description_edit),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("description_edit_button"),
-                        )
-                    }
-                }
-
-                Text(text = dueFieldLabel, style = MaterialTheme.typography.titleSmall)
-                Row(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("due_row"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DueCard(
+                    label = stringResource(R.string.date_field_label),
+                    iconRes = R.drawable.ic_calendar,
+                    value = formatShortDate(selectedDate),
+                    onClick = { showDatePicker = true },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("due_row"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(96.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { showDatePicker = true }
-                            .testTag("date_field"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = selectedDate.format(dateFormatter),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.testTag("time_wheels"),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        WheelColumn(
-                            values = hours24(),
-                            selected = selectedTime.hour,
-                            onSelect = { hour ->
-                                selectedMinuteOfDay = combineHourMinute(hour, selectedTime.minute)
-                                hasUserSelection = true
-                                viewModel.onDueAtChange(
-                                    dueAtMillis(selectedDate, LocalTime.of(hour, selectedTime.minute), zone),
-                                )
-                            },
-                            tagPrefix = "time_hour_",
-                        )
-                        WheelColumn(
-                            values = minutes60(),
-                            selected = selectedTime.minute,
-                            onSelect = { minute ->
-                                selectedMinuteOfDay = combineHourMinute(selectedTime.hour, minute)
-                                hasUserSelection = true
-                                viewModel.onDueAtChange(
-                                    dueAtMillis(selectedDate, LocalTime.of(selectedTime.hour, minute), zone),
-                                )
-                            },
-                            tagPrefix = "time_minute_",
-                        )
-                    }
-                }
-                state.dueAtError?.let { error ->
-                    Text(
-                        text = stringResource(errorRes(error)),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                        .weight(1f)
+                        .testTag("date_field"),
+                )
+                DueCard(
+                    label = stringResource(R.string.time_field_label),
+                    iconRes = R.drawable.ic_clock,
+                    value = timeText,
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("time_field"),
+                )
+            }
+            if (state.isCompleted && state.returnToActive) {
+                Text(
+                    text = stringResource(R.string.return_to_active_due_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp).testTag("return_to_active_due_hint"),
+                )
+            }
+            state.dueAtError?.let { error ->
+                Text(
+                    text = stringResource(errorRes(error)),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
 
-                Text(text = stringResource(R.string.urgency_title), style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditCard {
+                SectionLabel(stringResource(R.string.urgency_title))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Urgency.entries.forEach { urgency ->
-                        val urgencySpec = UrgencyColors.spec(urgency)
-                        FilterChip(
+                        UrgencyOptionPill(
+                            urgency = urgency,
                             selected = state.urgency == urgency,
                             onClick = { viewModel.onUrgencyChange(urgency) },
-                            label = { Text(stringResource(urgencyLabelRes(urgency))) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = urgencySpec.container,
-                                selectedLabelColor = urgencySpec.content,
-                            ),
                             modifier = Modifier.testTag("urgency_option_${urgency.name.lowercase()}"),
                         )
                     }
                 }
+            }
 
-                Text(text = stringResource(R.string.recurrence_title), style = MaterialTheme.typography.titleSmall)
-                Box {
-                    var expanded by remember { mutableStateOf(false) }
-                    FormFieldButton(
-                        text = stringResource(recurrenceLabelRes(state.recurrence)),
-                        onClick = { expanded = true },
-                        modifier = Modifier.testTag("recurrence_selector"),
+            EditCard {
+                SectionLabel(stringResource(R.string.topic_title))
+                if (state.topics.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.filters_no_topics),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (expanded) {
-                        ModalBottomSheet(
-                            onDismissRequest = { expanded = false },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 24.dp)
-                                    .testTag("recurrence_popup"),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.recurrence_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                                )
-                                Recurrence.entries.forEach { option ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("recurrence_option_${option.name.lowercase()}")
-                                            .clickable {
-                                                viewModel.onRecurrenceChange(option)
-                                                expanded = false
-                                            }
-                                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(recurrenceLabelRes(option)),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (state.recurrence == option) {
-                                            Text(
-                                                text = stringResource(R.string.topic_color_check),
-                                                style = MaterialTheme.typography.titleMedium,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("selected_topics"),
+                    ) {
+                        state.topics.forEach { topic ->
+                            TopicOptionChip(
+                                topic = topic,
+                                selected = topic.id in state.topicIds,
+                                onClick = { viewModel.onTopicToggle(topic.id) },
+                                modifier = Modifier.testTag("topic_chip_${topic.id}"),
+                            )
                         }
                     }
                 }
+            }
+
+            EditCard {
+                val subtaskEntries = state.description.withIndex().mapNotNull { (index, block) ->
+                    (block as? DescriptionBlock.ChecklistItem)?.let { index to it }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionLabel(
+                        text = stringResource(R.string.subtasks_title),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (subtaskEntries.isNotEmpty()) {
+                        Text(
+                            text = stringResource(
+                                R.string.subtasks_progress,
+                                subtaskEntries.count { it.second.checked },
+                                subtaskEntries.size,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("subtasks_progress"),
+                        )
+                    }
+                }
+                subtaskEntries.forEach { (index, item) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = item.checked,
+                            onCheckedChange = { checked ->
+                                viewModel.onDescriptionChange(
+                                    toggleChecklistItem(state.description, index, checked),
+                                )
+                            },
+                            modifier = Modifier.testTag("subtask_checkbox_$index"),
+                        )
+                        TextField(
+                            value = item.text,
+                            onValueChange = { text ->
+                                viewModel.onDescriptionChange(
+                                    setChecklistItemText(state.description, index, text),
+                                )
+                            },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                                color = if (item.checked) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            ),
+                            colors = pomniInlineTextFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("subtask_text_$index"),
+                        )
+                        IconButton(
+                            onClick = {
+                                viewModel.onDescriptionChange(
+                                    removeDescriptionBlock(state.description, index),
+                                )
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("subtask_delete_$index"),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.subtasks_delete),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextField(
+                        value = newSubtaskText,
+                        onValueChange = { if (it.length <= SUBTASK_MAX_LENGTH) newSubtaskText = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.subtasks_add_hint),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        colors = pomniFieldTextFieldColors(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("subtask_add_field"),
+                    )
+                    val canAddSubtask = newSubtaskText.isNotBlank()
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (canAddSubtask) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                            )
+                            .clickable(enabled = canAddSubtask) {
+                                viewModel.onDescriptionChange(
+                                    addChecklistItem(state.description, newSubtaskText),
+                                )
+                                newSubtaskText = ""
+                            }
+                            .testTag("subtask_add_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.add_symbol),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (canAddSubtask) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
+
+            EditCard {
+                SectionLabel(stringResource(R.string.description_title))
+                val summaryText = descriptionSummary(state.description)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (summaryText.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.description_empty_value),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PillButton(
+                            text = stringResource(R.string.description_add_action),
+                            onClick = { descriptionEditorOpen = true },
+                            modifier = Modifier.testTag("description_add_button"),
+                        )
+                    } else {
+                        Text(
+                            text = summaryText,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("description_preview"),
+                        )
+                        PillButton(
+                            text = stringResource(R.string.description_edit),
+                            onClick = { descriptionEditorOpen = true },
+                            modifier = Modifier.testTag("description_edit_button"),
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recurrence_selector")
+                        .clickable { recurrenceSheetOpen = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_repeat),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.recurrence_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(recurrenceLabelRes(state.recurrence)),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 if (state.recurrence == Recurrence.CUSTOM_DAYS) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
                         DayOfWeek.values().forEach { day ->
-                            FilterChip(
+                            RepeatDayChip(
+                                label = stringResource(dayLabelRes(day)),
                                 selected = day in state.repeatDays,
                                 onClick = { viewModel.onRepeatDayToggle(day) },
-                                label = { Text(stringResource(dayLabelRes(day))) },
-                                colors = chipColors,
                                 modifier = Modifier.testTag("repeat_day_${day.value}"),
                             )
                         }
@@ -419,195 +575,173 @@ fun ReminderEditScreen(
                             text = stringResource(errorRes(error)),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         )
                     }
                 }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SwitchRow(
+                    iconRes = R.drawable.ic_bell,
+                    label = stringResource(R.string.alarm_label),
+                    checked = state.alarmEnabled,
+                    onCheckedChange = viewModel::onAlarmChange,
+                    switchModifier = Modifier.testTag("alarm_checkbox"),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                SwitchRow(
+                    iconRes = R.drawable.ic_camera,
+                    label = stringResource(R.string.require_photo_label),
+                    checked = state.requirePhotoConfirmation,
+                    onCheckedChange = viewModel::onRequirePhotoChange,
+                    switchModifier = Modifier.testTag("require_photo_checkbox"),
+                )
+            }
 
-                Text(text = stringResource(R.string.topic_title), style = MaterialTheme.typography.titleSmall)
-                val selectedTopics = state.topics.filter { it.id in state.topicIds }
-                var topicSheetOpen by remember { mutableStateOf(false) }
-                if (selectedTopics.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.testTag("selected_topics"),
+            if (state.isCompleted) {
+                EditCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        selectedTopics.forEach { topic ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(percent = 50))
-                                    .background(TopicColors.container(topic.colorKey))
-                                    .padding(start = 4.dp, end = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TopicAvatar(
-                                    iconKey = topic.iconKey,
-                                    colorKey = topic.colorKey,
-                                    customIconPath = topic.customIconPath,
-                                    iconStore = iconStore,
-                                    size = 24.dp,
-                                )
+                        Checkbox(
+                            checked = state.returnToActive,
+                            onCheckedChange = viewModel::onReturnToActiveChange,
+                            enabled = state.returnToActiveAllowed,
+                            modifier = Modifier.testTag("return_to_active_checkbox"),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.return_to_active_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (state.returnToActiveAllowed) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            if (!state.returnToActiveAllowed) {
                                 Text(
-                                    text = topic.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.topic_clear_symbol),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = stringResource(R.string.return_to_active_hint),
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .testTag("topic_clear_${topic.id}")
-                                        .semantics { contentDescription = topicClearDescription }
-                                        .minimumInteractiveComponentSize()
-                                        .clickable { viewModel.onTopicRemove(topic.id) }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("return_to_active_hint"),
                                 )
                             }
                         }
                     }
                 }
-                FormFieldButton(
-                    text = stringResource(R.string.topic_choose),
-                    onClick = { topicSheetOpen = true },
-                    modifier = Modifier.testTag("topic_selector"),
-                )
-                if (topicSheetOpen) {
-                    ModalBottomSheet(
-                        onDismissRequest = { topicSheetOpen = false },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                        Column(
+                if (!state.returnToActive) {
+                    EditCard {
+                        SectionLabel(stringResource(R.string.completion_photos_title))
+                        if (state.completionPhotos.isEmpty()) {
+                            PillButton(
+                                text = stringResource(R.string.completion_photos_add),
+                                onClick = { photoPickerOpen = true },
+                                modifier = Modifier.testTag("completion_photos_add"),
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("completion_photos_preview"),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    state.completionPhotos.forEachIndexed { index, path ->
+                                        PhotoThumbnailView(
+                                            photoStore = photoStore,
+                                            relativePath = path,
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .testTag("completion_photo_$index"),
+                                        )
+                                    }
+                                }
+                                PillButton(
+                                    text = stringResource(R.string.completion_photos_edit),
+                                    onClick = { photoPickerOpen = true },
+                                    modifier = Modifier.testTag("completion_photos_edit"),
+                                )
+                            }
+                        }
+                    }
+                    EditCard {
+                        SectionLabel(stringResource(R.string.comment_title))
+                        TextField(
+                            value = state.completionComment,
+                            onValueChange = viewModel::onCompletionCommentChange,
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.comment_field_placeholder),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = pomniFieldTextFieldColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 24.dp)
-                                .testTag("topic_popup"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.topic_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                .testTag("completion_comment_field"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (recurrenceSheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { recurrenceSheetOpen = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp)
+                    .testTag("recurrence_popup"),
+            ) {
+                Text(
+                    text = stringResource(R.string.recurrence_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+                Recurrence.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("recurrence_option_${option.name.lowercase()}")
+                            .clickable {
+                                viewModel.onRecurrenceChange(option)
+                                recurrenceSheetOpen = false
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(recurrenceLabelRes(option)),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.recurrence == option) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
                             )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("topic_none_option")
-                                    .clickable { viewModel.onTopicSelect(null) }
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = state.topicIds.isEmpty(),
-                                    onCheckedChange = null,
-                                )
-                                Text(
-                                    text = stringResource(R.string.topic_none),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                            }
-                            state.topics.forEach { topic ->
-                                val checked = topic.id in state.topicIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("topic_option_${topic.id}")
-                                        .clickable { viewModel.onTopicToggle(topic.id) }
-                                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = null,
-                                    )
-                                    TopicAvatar(
-                                        iconKey = topic.iconKey,
-                                        colorKey = topic.colorKey,
-                                        customIconPath = topic.customIconPath,
-                                        iconStore = iconStore,
-                                        size = 28.dp,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                    Text(
-                                        text = topic.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(start = 10.dp),
-                                    )
-                                }
-                            }
-                            Button(
-                                onClick = { topicSheetOpen = false },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                                    .height(48.dp)
-                                    .testTag("topic_done"),
-                                shape = MaterialTheme.shapes.medium,
-                            ) {
-                                Text(stringResource(R.string.filters_done))
-                            }
                         }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = state.requirePhotoConfirmation,
-                        onCheckedChange = viewModel::onRequirePhotoChange,
-                        modifier = Modifier.testTag("require_photo_checkbox"),
-                    )
-                    Text(stringResource(R.string.require_photo_label))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = state.alarmEnabled,
-                        onCheckedChange = viewModel::onAlarmChange,
-                        modifier = Modifier.testTag("alarm_checkbox"),
-                    )
-                    Text(stringResource(R.string.alarm_label))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = { onDone(false) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .testTag("cancel_button"),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.cancel), style = MaterialTheme.typography.labelLarge)
-                    }
-                    Button(
-                        onClick = { viewModel.save() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .testTag("save_button"),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -625,10 +759,36 @@ fun ReminderEditScreen(
         )
     }
 
+    if (photoPickerOpen) {
+        PhotoSelectionDialog(
+            reminderId = state.reminderId ?: 0L,
+            initialPhotos = state.completionPhotos,
+            photoStore = photoStore,
+            reminderTitle = state.text,
+            reminderDueAtUtc = state.dueAtUtc,
+            topic = state.topics.firstOrNull { it.id in state.topicIds },
+            iconStore = iconStore,
+            onDismiss = { photoPickerOpen = false },
+            onConfirm = { paths, _ ->
+                val previous = state.completionPhotos.toSet()
+                val next = paths.toSet()
+                sessionAddedPhotos.addAll(next - previous)
+                (previous - next).forEach { removed ->
+                    if (sessionAddedPhotos.remove(removed)) {
+                        photoStore.delete(removed)
+                    }
+                }
+                viewModel.onCompletionPhotosChange(paths)
+                photoPickerOpen = false
+            },
+        )
+    }
+
     if (showDatePicker) {
         PomniDatePickerDialog(
             initialDate = selectedDate,
             today = today,
+            allowPastDates = allowPastDates,
             onSelect = { day ->
                 selectedEpochDay = day.toEpochDay()
                 hasUserSelection = true
@@ -636,6 +796,21 @@ fun ReminderEditScreen(
                 showDatePicker = false
             },
             onDismiss = { showDatePicker = false },
+        )
+    }
+
+    if (showTimePicker) {
+        PomniTimePickerSheet(
+            date = selectedDate,
+            initialHour = selectedTime.hour,
+            initialMinute = selectedTime.minute,
+            onConfirm = { hour, minute ->
+                selectedMinuteOfDay = combineHourMinute(hour, minute)
+                hasUserSelection = true
+                viewModel.onDueAtChange(dueAtMillis(selectedDate, LocalTime.of(hour, minute), zone))
+                showTimePicker = false
+            },
+            onDismiss = { showTimePicker = false },
         )
     }
 
@@ -651,6 +826,11 @@ fun ReminderEditScreen(
                         state.description
                             .filterIsInstance<DescriptionBlock.VoiceNote>()
                             .forEach { voiceNoteStore.delete(it.relativePath) }
+                        (state.completionPhotos + state.originalCompletionPhotos + sessionAddedPhotos)
+                            .toSet()
+                            .forEach { photoStore.delete(it) }
+                        sessionAddedPhotos.clear()
+                        sessionCommitted.value = true
                         viewModel.delete()
                     },
                     modifier = Modifier.testTag("delete_confirm_button"),
@@ -667,55 +847,356 @@ fun ReminderEditScreen(
     }
 }
 
+/** Экран загрузки формы в том же оформлении, что и сама форма (без смены фона/шапки). */
 @Composable
-private fun PillCard(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+internal fun ReminderEditLoadingScreen(
+    onCancel: () -> Unit,
+    title: String = stringResource(R.string.edit_title_existing),
 ) {
-    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onCancel,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .testTag("cancel_button"),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = stringResource(R.string.close),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        CircularProgressIndicator(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .testTag("edit_loading"),
+        )
+    }
+}
+
+@Composable
+private fun EditBottomBar(
+    showDelete: Boolean,
+    onDelete: () -> Unit,
+    onSave: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (showDelete) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable(onClick = onDelete)
+                    .testTag("delete_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete),
+                    contentDescription = stringResource(R.string.delete),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        Button(
+            onClick = onSave,
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .testTag("save_button"),
+            shape = RoundedCornerShape(percent = 50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun EditCard(content: @Composable () -> Unit) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(container)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         content()
     }
 }
 
 @Composable
-private fun pillContentColor(selected: Boolean): Color =
-    if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+private fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
 
 @Composable
-private fun FormFieldButton(
+private fun DueCard(
+    label: String,
+    @DrawableRes iconRes: Int,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UrgencyOptionPill(
+    urgency: Urgency,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spec = UrgencyColors.spec(urgency)
+    Text(
+        text = stringResource(urgencyLabelRes(urgency)),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) spec.content else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (selected) spec.container else MaterialTheme.colorScheme.primaryContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+    )
+}
+
+@Composable
+private fun TopicOptionChip(
+    topic: Topic,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = if (selected) TopicColors.container(topic.colorKey) else MaterialTheme.colorScheme.primaryContainer
+    val content = if (selected) TopicColors.accent(topic.colorKey) else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(container)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (selected) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = topic.name,
+            style = MaterialTheme.typography.labelLarge,
+            color = content,
+        )
+    }
+}
+
+@Composable
+private fun PillButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyLarge,
+        style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     )
 }
 
 @Composable
-private fun pomniTextFieldColors(): TextFieldColors = TextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-    errorContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+private fun RepeatDayChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun SwitchRow(
+    @DrawableRes iconRes: Int,
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    switchModifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = switchModifier,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+                uncheckedTrackColor = MaterialTheme.colorScheme.outline,
+                uncheckedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun descriptionSummary(blocks: List<DescriptionBlock>): String {
+    val parts = mutableListOf<String>()
+    val firstText = blocks.firstNotNullOfOrNull { block ->
+        when (block) {
+            is DescriptionBlock.Paragraph -> block.text.takeIf { it.isNotBlank() }
+            is DescriptionBlock.ChecklistItem, is DescriptionBlock.VoiceNote -> null
+        }
+    }
+    if (firstText != null) parts += firstText
+    val voiceNotes = blocks.filterIsInstance<DescriptionBlock.VoiceNote>()
+    if (voiceNotes.isNotEmpty()) {
+        val totalMs = voiceNotes.sumOf { it.durationMs ?: 0L }
+        parts += if (voiceNotes.size == 1) {
+            stringResource(R.string.description_voice_summary_one, formatVoiceDuration(totalMs))
+        } else {
+            stringResource(R.string.description_voice_summary_many, voiceNotes.size, formatVoiceDuration(totalMs))
+        }
+    }
+    return parts.joinToString(" · ")
+}
+
+private const val SUBTASK_MAX_LENGTH = 200
+
+@Composable
+private fun pomniInlineTextFieldColors(): TextFieldColors = TextFieldDefaults.colors(
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+    errorContainerColor = Color.Transparent,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    errorIndicatorColor = Color.Transparent,
+    cursorColor = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun pomniFieldTextFieldColors(): TextFieldColors = TextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    unfocusedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    errorContainerColor = MaterialTheme.colorScheme.primaryContainer,
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,

@@ -10,8 +10,10 @@ import com.pomni.app.data.db.MIGRATION_1_2
 import com.pomni.app.data.db.MIGRATION_2_3
 import com.pomni.app.data.db.MIGRATION_3_4
 import com.pomni.app.data.db.MIGRATION_4_5
+import com.pomni.app.data.db.MIGRATION_5_6
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -75,11 +77,11 @@ class MigrationTest {
     @Test
     fun `room v3 opens migrated database and reads old row with default new fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).close()
+        helper.runMigrationsAndValidate(dbPath(), 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
         try {
@@ -88,6 +90,7 @@ class MigrationTest {
             assertEquals("Старое", old!!.text)
             assertTrue(old.isCompleted)
             assertEquals("photos/reminder_1_1.jpg", old.completionPhotoPath)
+            assertEquals(listOf("photos/reminder_1_1.jpg"), old.resolvedCompletionPhotoPaths)
             assertNull(old.completedAtUtc)
             assertNull(old.completionComment)
             assertTrue(!old.alarmEnabled)
@@ -108,11 +111,11 @@ class MigrationTest {
     @Test
     fun `migrated database stores and reads new completion fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).close()
+        helper.runMigrationsAndValidate(dbPath(), 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
         try {
@@ -245,6 +248,40 @@ class MigrationTest {
                 assertTrue(cursor.moveToFirst())
                 assertEquals(4L, cursor.getLong(1))
                 assertEquals("4", cursor.getString(2))
+                assertTrue(cursor.moveToNext())
+                assertTrue(cursor.isNull(1))
+                assertEquals("", cursor.getString(2))
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun `migration 5 to 6 copies single completion photo into photo list`() {
+        val db = helper.createDatabase(dbPath(), 5)
+        db.execSQL(
+            "INSERT INTO reminders (id, text, dueAtUtc, urgency, topicId, topicIds, isCompleted, recurrence, " +
+                "repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, " +
+                "descriptionVoiceDurationMs, completionPhotoPath, createdAtUtc, completedAtUtc, completionComment) " +
+                "VALUES (1, 'С фото', 5000, 'NORMAL', NULL, '', 1, 'NONE', '', 1, 0, NULL, NULL, NULL, " +
+                "'photos/reminder_1_1.jpg', 100, 200, NULL)",
+        )
+        db.execSQL(
+            "INSERT INTO reminders (id, text, dueAtUtc, urgency, topicId, topicIds, isCompleted, recurrence, " +
+                "repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, " +
+                "descriptionVoiceDurationMs, completionPhotoPath, createdAtUtc, completedAtUtc, completionComment) " +
+                "VALUES (2, 'Без фото', 5000, 'NORMAL', NULL, '', 0, 'NONE', '', 0, 0, NULL, NULL, NULL, " +
+                "NULL, 100, NULL, NULL)",
+        )
+        db.close()
+
+        val migrated = helper.runMigrationsAndValidate(dbPath(), 6, true, MIGRATION_5_6)
+        try {
+            migrated.query("SELECT id, completionPhotoPath, completionPhotoPaths FROM reminders ORDER BY id").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("photos/reminder_1_1.jpg", cursor.getString(1))
+                assertEquals("photos/reminder_1_1.jpg", cursor.getString(2))
                 assertTrue(cursor.moveToNext())
                 assertTrue(cursor.isNull(1))
                 assertEquals("", cursor.getString(2))

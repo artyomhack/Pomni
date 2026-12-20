@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.data.db.Reminder
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -18,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class RoomDatabaseV5Test {
+class RoomDatabaseV6Test {
 
     private lateinit var db: PomniDatabase
 
@@ -38,8 +39,8 @@ class RoomDatabaseV5Test {
     }
 
     @Test
-    fun `database version is 5`() {
-        assertEquals(5, db.openHelper.readableDatabase.version)
+    fun `database version is 6`() {
+        assertEquals(6, db.openHelper.readableDatabase.version)
     }
 
     @Test
@@ -58,6 +59,21 @@ class RoomDatabaseV5Test {
         val stored = db.reminderDao().getById(withComment)!!
         assertEquals(12345L, stored.completedAtUtc)
         assertEquals("Сделано", stored.completionComment)
+        assertEquals(listOf("photos/a.jpg"), stored.resolvedCompletionPhotoPaths)
+
+        val withPhotosId = db.reminderDao().insert(
+            Reminder(
+                text = "Несколько фото",
+                dueAtUtc = 100,
+                isCompleted = true,
+                completionPhotoPath = "photos/first.jpg",
+                completionPhotoPaths = listOf("photos/first.jpg", "photos/second.jpg"),
+                createdAtUtc = 1,
+            ),
+        )
+        val withPhotos = db.reminderDao().getById(withPhotosId)!!
+        assertEquals(listOf("photos/first.jpg", "photos/second.jpg"), withPhotos.completionPhotoPaths)
+        assertEquals(listOf("photos/first.jpg", "photos/second.jpg"), withPhotos.resolvedCompletionPhotoPaths)
 
         val withoutComment = db.reminderDao().insert(
             Reminder(text = "Без", dueAtUtc = 100, createdAtUtc = 1),

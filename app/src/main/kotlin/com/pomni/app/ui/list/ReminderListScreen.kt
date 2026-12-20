@@ -20,14 +20,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,15 +68,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
@@ -85,19 +91,26 @@ import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
+import com.pomni.app.ui.PhotoSelectionDialog
+import com.pomni.app.ui.SubtasksCompletionDialog
 import com.pomni.app.ui.DATE_STRIP_DEFAULT_DAYS
 import com.pomni.app.ui.activeCountByDay
 import com.pomni.app.ui.dateStripDays
 import com.pomni.app.ui.TopicAvatar
 import com.pomni.app.ui.TopicChip
 import com.pomni.app.ui.dayLabelRes
-import com.pomni.app.ui.formatDueAt
+import com.pomni.app.ui.formatListTime
+import com.pomni.app.ui.formatShortDate
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import com.pomni.app.ui.hasRecordAudioPermission
+import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 private const val NO_REMINDER_ID = 0L
 
@@ -150,38 +163,12 @@ fun ReminderListScreen(
         }
     }
 
-    var pendingPhotoReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
-    var pendingPhotoPath by rememberSaveable { mutableStateOf("") }
+    var photoPickerReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var photoBusyReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var pendingSubtaskReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var photoPickerMarkSubtasks by rememberSaveable { mutableStateOf(false) }
     var pendingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
-
-    val takePictureLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { success ->
-        val id = pendingPhotoReminderId
-        val path = pendingPhotoPath
-        pendingPhotoReminderId = NO_REMINDER_ID
-        pendingPhotoPath = ""
-        if (success && id != NO_REMINDER_ID && path.isNotEmpty()) {
-            val completed = viewModel.completeWithPhoto(id, path)
-            if (completed) {
-                pendingCommentReminderId = id
-            } else {
-                // Напоминание удалено, пока была открыта камера: не оставляем файл-сироту.
-                runCatching { photoStore.fromRelativePath(path).delete() }
-                if (photoBusyReminderId == id) {
-                    photoBusyReminderId = NO_REMINDER_ID
-                }
-            }
-        } else {
-            if (path.isNotEmpty()) {
-                runCatching { photoStore.fromRelativePath(path).delete() }
-            }
-            if (photoBusyReminderId == id) {
-                photoBusyReminderId = NO_REMINDER_ID
-            }
-        }
-    }
+    var pendingCommentMarkSubtasks by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.completed) {
         if (photoBusyReminderId != NO_REMINDER_ID && state.completed.any { it.id == photoBusyReminderId }) {
@@ -189,21 +176,31 @@ fun ReminderListScreen(
         }
     }
 
-    val launchPhotoCapture: (Long) -> Unit = { reminderId ->
-        val file = photoStore.newPhotoFile(reminderId, System.currentTimeMillis())
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingPhotoReminderId = reminderId
-        pendingPhotoPath = photoStore.toRelativePath(file)
-        photoBusyReminderId = reminderId
-        takePictureLauncher.launch(uri)
+    val startCompletion: (Reminder, Boolean) -> Unit = { reminder, markSubtasksDone ->
+        if (reminder.requirePhotoConfirmation) {
+            photoBusyReminderId = reminder.id
+            photoPickerMarkSubtasks = markSubtasksDone
+            photoPickerReminderId = reminder.id
+        } else {
+            pendingCommentMarkSubtasks = markSubtasksDone
+            pendingCommentReminderId = reminder.id
+        }
     }
 
     val onCompleteClick: (Reminder) -> Unit = { reminder ->
         when {
             reminder.id == photoBusyReminderId -> Unit
             reminder.isCompleted -> viewModel.setCompleted(reminder.id, false)
-            reminder.requirePhotoConfirmation -> launchPhotoCapture(reminder.id)
-            else -> viewModel.setCompleted(reminder.id, true)
+            else -> {
+                val hasOpenSubtasks = decodeReminderDescription(reminder)
+                    .filterIsInstance<DescriptionBlock.ChecklistItem>()
+                    .any { !it.checked }
+                if (hasOpenSubtasks) {
+                    pendingSubtaskReminderId = reminder.id
+                } else {
+                    startCompletion(reminder, false)
+                }
+            }
         }
     }
 
@@ -255,11 +252,32 @@ fun ReminderListScreen(
         val filteredCompleted = remember(state.completed, state.filter, zone) {
             filterReminders(state.completed, state.filter, zone)
         }
-        val completedGroups = remember(filteredCompleted, zone) {
-            groupCompletedByDay(filteredCompleted, zone)
+        val timelineReminders = remember(filteredActive, filteredCompleted, state.showCompleted) {
+            if (state.showCompleted) filteredActive + filteredCompleted else filteredActive
         }
-        val todayLabel = stringResource(R.string.completed_today)
-        val yesterdayLabel = stringResource(R.string.completed_yesterday)
+        val completedHeadingDay = state.filter.selectedDay ?: today
+        val completedCount = remember(state.completed, completedHeadingDay, zone) {
+            completedOnDayCount(state.completed, completedHeadingDay, zone)
+        }
+        val completedHeading = if (completedHeadingDay == today) {
+            stringResource(R.string.list_today_heading)
+        } else {
+            stringResource(R.string.list_day_heading, formatShortDate(completedHeadingDay))
+        }
+        val activeCounts = remember(state.active, zone) { activeCountByDay(state.active, zone) }
+        val timelineRows = remember(timelineReminders, zone, today) {
+            buildTimelineRows(timelineReminders, zone, today)
+        }
+        val subtaskProgressById = remember(timelineReminders) {
+            timelineReminders.mapNotNull { reminder ->
+                val items = decodeReminderDescription(reminder).filterIsInstance<DescriptionBlock.ChecklistItem>()
+                if (items.isEmpty()) {
+                    null
+                } else {
+                    reminder.id to SubtaskProgress(items.count { it.checked }, items.size)
+                }
+            }.toMap()
+        }
         val dataEmpty = state.active.isEmpty() &&
             !(state.showCompleted && state.completed.isNotEmpty())
         val filteredEmpty = state.filter.isActive &&
@@ -301,7 +319,8 @@ fun ReminderListScreen(
 
             item(key = "date_strip") {
                 DateStripRow(
-                    active = state.active,
+                    today = today,
+                    counts = activeCounts,
                     selectedDay = state.filter.selectedDay,
                     onDayClick = viewModel::toggleDay,
                 )
@@ -311,26 +330,18 @@ fun ReminderListScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.show_completed),
+                        text = completedHeading,
+                        style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    Switch(
-                        checked = state.showCompleted,
-                        onCheckedChange = viewModel::setShowCompleted,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surface,
-                            uncheckedBorderColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.testTag("show_completed_switch"),
+                    CompletedToggleButton(
+                        count = completedCount,
+                        active = state.showCompleted,
+                        onClick = { viewModel.setShowCompleted(!state.showCompleted) },
                     )
                 }
             }
@@ -437,52 +448,20 @@ fun ReminderListScreen(
                     }
                 }
             } else {
-                items(filteredActive, key = { "active-${it.id}" }) { reminder ->
-                    ReminderListItem(
-                        reminder = reminder,
-                        topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
-                        iconStore = iconStore,
-                        busy = reminder.id == photoBusyReminderId,
-                        onCompleteClick = { onCompleteClick(reminder) },
-                        onClick = { onReminderClick(reminder.id) },
-                    )
-                }
-                if (state.showCompleted && completedGroups.isNotEmpty()) {
-                    completedGroups.forEach { group ->
-                        val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(group.day)
-                        val headerLabel = when (group.day) {
-                            today -> todayLabel
-                            today.minusDays(1) -> yesterdayLabel
-                            else -> DateTimeFormatter.ofPattern("dd.MM.yyyy").format(group.day)
+                timelineRows.forEach { row ->
+                    when (row) {
+                        is TimelineRow.DayHeader -> item(key = row.key, contentType = "timeline_day") {
+                            TimelineDayHeaderRow(date = row.date, today = today)
                         }
-                        item(key = "completed-header-$dayTag") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .testTag("completed_day_header_$dayTag"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = headerLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = group.reminders.size.toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        items(group.reminders, key = { "completed-${it.id}" }) { reminder ->
-                            ReminderListItem(
-                                reminder = reminder,
-                                topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
+                        is TimelineRow.Hour -> item(key = row.key, contentType = "timeline_hour") {
+                            TimelineHourRow(
+                                row = row,
+                                topicById = topicById,
                                 iconStore = iconStore,
-                                busy = reminder.id == photoBusyReminderId,
-                                onCompleteClick = { onCompleteClick(reminder) },
-                                onClick = { onReminderClick(reminder.id) },
+                                busyId = photoBusyReminderId,
+                                subtaskProgressById = subtaskProgressById,
+                                onCompleteClick = onCompleteClick,
+                                onReminderClick = { reminder -> onReminderClick(reminder.id) },
                             )
                         }
                     }
@@ -640,35 +619,159 @@ fun ReminderListScreen(
         }
     }
 
+    if (photoPickerReminderId != NO_REMINDER_ID) {
+        val reminderId = photoPickerReminderId
+        val reminder = state.active.firstOrNull { it.id == reminderId }
+            ?: state.completed.firstOrNull { it.id == reminderId }
+        val primaryTopic = reminder?.resolvedTopicIds?.mapNotNull { topicById[it] }?.firstOrNull()
+        PhotoSelectionDialog(
+            reminderId = reminderId,
+            initialPhotos = emptyList(),
+            photoStore = photoStore,
+            showComment = true,
+            reminderTitle = reminder?.text.orEmpty(),
+            reminderDueAtUtc = reminder?.dueAtUtc,
+            topic = primaryTopic,
+            iconStore = iconStore,
+            onDismiss = {
+                photoPickerReminderId = NO_REMINDER_ID
+                photoPickerMarkSubtasks = false
+                if (photoBusyReminderId == reminderId) photoBusyReminderId = NO_REMINDER_ID
+            },
+            onConfirm = { paths, comment ->
+                val completed = viewModel.completeWithPhoto(reminderId, paths)
+                if (completed) {
+                    if (photoPickerMarkSubtasks) viewModel.markSubtasksDone(reminderId)
+                    if (comment.isNotBlank()) viewModel.updateCompletionComment(reminderId, comment)
+                } else {
+                    // Напоминание удалено, пока выбирали фото: не оставляем файлы-сироты.
+                    paths.forEach { photoStore.delete(it) }
+                }
+                photoPickerMarkSubtasks = false
+                photoPickerReminderId = NO_REMINDER_ID
+                if (photoBusyReminderId == reminderId) photoBusyReminderId = NO_REMINDER_ID
+            },
+        )
+    }
+
+    if (pendingSubtaskReminderId != NO_REMINDER_ID) {
+        val reminderId = pendingSubtaskReminderId
+        val reminder = state.active.firstOrNull { it.id == reminderId }
+            ?: state.completed.firstOrNull { it.id == reminderId }
+        if (reminder == null) {
+            LaunchedEffect(reminderId) { pendingSubtaskReminderId = NO_REMINDER_ID }
+        } else {
+            val subtasks = remember(reminder.description, reminder.descriptionVoicePath) {
+                decodeReminderDescription(reminder).filterIsInstance<DescriptionBlock.ChecklistItem>()
+            }
+            SubtasksCompletionDialog(
+                done = subtasks.count { it.checked },
+                total = subtasks.size,
+                onMarkAllAndComplete = {
+                    pendingSubtaskReminderId = NO_REMINDER_ID
+                    startCompletion(reminder, true)
+                },
+                onCompleteAsIs = {
+                    pendingSubtaskReminderId = NO_REMINDER_ID
+                    startCompletion(reminder, false)
+                },
+                onDismiss = { pendingSubtaskReminderId = NO_REMINDER_ID },
+            )
+        }
+    }
+
     if (pendingCommentReminderId != NO_REMINDER_ID) {
         val reminderId = pendingCommentReminderId
+        val markSubtasks = pendingCommentMarkSubtasks
         CompletionCommentDialog(
             initialText = "",
             skipLabel = stringResource(R.string.comment_skip),
-            onSkip = { pendingCommentReminderId = NO_REMINDER_ID },
-            onSave = { text ->
-                viewModel.updateCompletionComment(reminderId, text)
+            onDismiss = { pendingCommentReminderId = NO_REMINDER_ID },
+            onSkip = {
                 pendingCommentReminderId = NO_REMINDER_ID
+                viewModel.completeReminder(reminderId, markSubtasks, null)
+            },
+            onSave = { text ->
+                pendingCommentReminderId = NO_REMINDER_ID
+                viewModel.completeReminder(reminderId, markSubtasks, text)
             },
         )
     }
 }
 
 @Composable
+private fun CompletedToggleButton(
+    count: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val content = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val badgeContainer = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primaryContainer
+    val badgeContent = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = Modifier
+            .testTag("show_completed_button")
+            .clip(shape)
+            .background(container)
+            .then(
+                if (active) {
+                    Modifier
+                } else {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_check_circle),
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = stringResource(R.string.completed_section),
+            style = MaterialTheme.typography.labelLarge,
+            color = content,
+        )
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(badgeContainer)
+                .testTag("show_completed_count"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = badgeContent,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DateStripRow(
-    active: List<Reminder>,
+    today: LocalDate,
+    counts: Map<LocalDate, Int>,
     selectedDay: LocalDate?,
     onDayClick: (LocalDate) -> Unit,
 ) {
-    val today = remember { LocalDate.now() }
-    val days = remember(today) { dateStripDays(today, DATE_STRIP_DEFAULT_DAYS) }
-    val counts = remember(active, today) { activeCountByDay(active, ZoneId.systemDefault()) }
+    val days = remember(today) {
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        dateStripDays(weekStart, DATE_STRIP_DEFAULT_DAYS)
+    }
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("date_strip"),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(days, key = { it.toEpochDay() }) { day ->
             DateStripDay(
@@ -682,7 +785,6 @@ private fun DateStripRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DateStripDay(
     day: LocalDate,
@@ -691,60 +793,75 @@ private fun DateStripDay(
     activeCount: Int,
     onClick: () -> Unit,
 ) {
-    val darkSelected = isSelected && !isToday
-    val container = when {
-        isToday -> MaterialTheme.colorScheme.outline
-        isSelected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surface
-    }
-    val content = if (darkSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    // Сегодня выделяется тёмным кружком-акцентом, а выбранный другой день — подчёркиванием:
+    // так соседние даты с чёрной линией не путаются с текущим днём.
+    val isSelectedOtherDay = isSelected && !isToday
+    val emphasized = isToday || isSelectedOtherDay
     val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
-    val shape = RoundedCornerShape(percent = 50)
     Column(
         modifier = Modifier
-            .clip(shape)
-            .background(container)
+            .width(42.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(top = 4.dp, bottom = 6.dp)
             .testTag("date_strip_day_$dayTag"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(dayLabelRes(day.dayOfWeek)),
-            style = MaterialTheme.typography.labelMedium,
-            color = content,
+            text = stringResource(dayLabelRes(day.dayOfWeek)).uppercase(Locale.forLanguageTag("ru")),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (emphasized) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(
-            text = day.dayOfMonth.toString(),
-            style = MaterialTheme.typography.titleMedium,
-            color = content,
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        isToday -> MaterialTheme.colorScheme.primary
+                        isSelectedOtherDay -> MaterialTheme.colorScheme.primaryContainer
+                        else -> Color.Transparent
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = day.dayOfMonth.toString(),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
+                color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .width(20.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(
+                    if (isSelectedOtherDay) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                ),
         )
         if (activeCount > 0) {
-            val badgeContainer = if (darkSelected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-            val badgeContent = if (darkSelected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onPrimary
-            }
             Box(
                 modifier = Modifier
                     .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(badgeContainer)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (emphasized) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        },
+                    )
                     .testTag("date_strip_count_$dayTag"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = activeCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = badgeContent,
-                )
-            }
+            )
+        } else {
+            Spacer(modifier = Modifier.height(9.dp))
         }
     }
 }
@@ -827,8 +944,9 @@ internal fun PermissionBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReminderListItem(
+internal fun ReminderListItem(
     reminder: Reminder,
     topics: List<Topic>,
     iconStore: TopicIconStorage,
@@ -836,16 +954,22 @@ private fun ReminderListItem(
     onCompleteClick: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val zone = remember { ZoneId.systemDefault() }
     val overdue = !reminder.isCompleted && reminder.dueAtUtc < System.currentTimeMillis()
-    val meta = formatDueAt(reminder.dueAtUtc)
+    val timeText = remember(reminder.dueAtUtc, zone) { formatListTime(reminder.dueAtUtc, zone = zone) }
+    val stripeColor = if (topics.isNotEmpty()) {
+        TopicColors.accent(topics.first().colorKey).copy(alpha = 0.45f)
+    } else {
+        UrgencyColors.spec(reminder.urgency).accent.copy(alpha = 0.45f)
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 5.dp)
             .testTag("reminder_item_${reminder.id}")
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -853,98 +977,169 @@ private fun ReminderListItem(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
         ) {
-            if (busy) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("complete_progress_${reminder.id}"),
-                    contentAlignment = Alignment.Center,
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(stripeColor),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompleteCircleButton(
+                    reminderId = reminder.id,
+                    completed = reminder.isCompleted,
+                    busy = busy,
+                    onClick = onCompleteClick,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.dp,
+                    Text(
+                        text = reminder.text,
+                        style = MaterialTheme.typography.titleMedium,
+                        textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else null,
+                        color = if (reminder.isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                     )
-                }
-            } else {
-                Checkbox(
-                    checked = reminder.isCompleted,
-                    onCheckedChange = { onCompleteClick() },
-                    modifier = Modifier.testTag("complete_checkbox_${reminder.id}"),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = reminder.text,
-                    style = MaterialTheme.typography.titleMedium,
-                    textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else null,
-                )
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val descriptionBlocks = remember(reminder.description, reminder.descriptionVoicePath) {
-                    decodeReminderDescription(reminder)
-                }
-                val hasDescription = descriptionBlocks.isNotEmpty()
-                if (hasDescription) {
-                    val previewText = descriptionBlocks
-                        .firstOrNull { it is DescriptionBlock.Paragraph || it is DescriptionBlock.ChecklistItem }
-                        ?.text
-                        ?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.description_voice_note)
-                    Row(
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .testTag("description_indicator_${reminder.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_edit),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_clock),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (overdue) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                        val urgencyColors = UrgencyColors.spec(reminder.urgency)
+                        StatusPill(
+                            label = stringResource(urgencyLabelRes(reminder.urgency)),
+                            emphasized = false,
+                            containerColor = urgencyColors.container,
+                            contentColor = urgencyColors.content,
                         )
-                        Text(
-                            text = previewText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        topics.forEach { topic ->
+                            TopicChip(topic = topic, iconStore = iconStore)
+                        }
                     }
                 }
-                FlowRow(
-                    modifier = Modifier.padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    StatusPill(
-                        label = stringResource(urgencyLabelRes(reminder.urgency)),
-                        emphasized = reminder.urgency == Urgency.URGENT,
-                        containerColor = UrgencyColors.container(reminder.urgency),
-                        contentColor = UrgencyColors.content(reminder.urgency),
+                Spacer(modifier = Modifier.width(8.dp))
+                PriorityBars(
+                    urgency = reminder.urgency,
+                    modifier = Modifier.align(Alignment.Top),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompleteCircleButton(
+    reminderId: Long,
+    completed: Boolean,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    if (busy) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .testTag("complete_progress_$reminderId"),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick)
+                .testTag("complete_checkbox_$reminderId"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .then(
+                        if (completed) {
+                            Modifier.background(MaterialTheme.colorScheme.primary)
+                        } else {
+                            Modifier.border(
+                                width = 2.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                shape = CircleShape,
+                            )
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (completed) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp),
                     )
-                    topics.forEach { topic ->
-                        TopicChip(topic = topic, iconStore = iconStore)
-                    }
-                    if (reminder.isCompleted) {
-                        StatusPill(
-                            label = stringResource(R.string.status_completed),
-                            emphasized = false,
-                        )
-                    } else if (overdue) {
-                        StatusPill(
-                            label = stringResource(R.string.overdue),
-                            emphasized = true,
-                        )
-                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PriorityBars(
+    urgency: Urgency,
+    modifier: Modifier = Modifier,
+) {
+    val color = when (urgency) {
+        Urgency.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        else -> UrgencyColors.spec(urgency).accent
+    }
+    Row(
+        modifier = modifier.height(18.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+    ) {
+        listOf(7.dp, 12.dp, 17.dp).forEach { barHeight ->
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(color),
+            )
         }
     }
 }
@@ -1000,4 +1195,329 @@ private fun StatusPill(
             .background(container)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
+}
+
+private data class SubtaskProgress(val done: Int, val total: Int)
+
+private sealed interface TimelineRow {
+    val key: String
+
+    data class DayHeader(val date: LocalDate) : TimelineRow {
+        override val key: String get() = "timeline-day-$date"
+    }
+
+    data class Hour(
+        val date: LocalDate,
+        val hour: Int,
+        val tasks: List<Reminder>,
+        val showDivider: Boolean,
+    ) : TimelineRow {
+        override val key: String get() = "timeline-hour-$date-$hour"
+    }
+}
+
+/** Строит плоский список строк таймлайна, чтобы LazyColumn виртуализировал дни и часы. */
+private fun buildTimelineRows(
+    reminders: List<Reminder>,
+    zone: ZoneId,
+    today: LocalDate,
+): List<TimelineRow> {
+    if (reminders.isEmpty()) return emptyList()
+    val grouped = reminders
+        .groupBy { Instant.ofEpochMilli(it.dueAtUtc).atZone(zone).toLocalDate() }
+        .toSortedMap()
+    val showDayHeaders = grouped.size > 1 || grouped.keys.first() != today
+    val rows = ArrayList<TimelineRow>()
+    for ((date, dayReminders) in grouped) {
+        if (showDayHeaders) rows += TimelineRow.DayHeader(date)
+        val withHours = dayReminders
+            .sortedWith(compareBy({ it.dueAtUtc }, { it.id }))
+            .map { reminder ->
+                reminder to Instant.ofEpochMilli(reminder.dueAtUtc).atZone(zone).hour
+            }
+        val startHour = withHours.minOf { it.second }
+        val endHour = minOf(23, maxOf(withHours.maxOf { it.second }, startHour + 1))
+        for (hour in startHour..endHour) {
+            val tasks = withHours.filter { it.second == hour }.map { it.first }
+            rows += TimelineRow.Hour(
+                date = date,
+                hour = hour,
+                tasks = tasks,
+                showDivider = tasks.isEmpty() || hour < endHour,
+            )
+        }
+    }
+    return rows
+}
+
+@Composable
+private fun TimelineDayHeaderRow(date: LocalDate, today: LocalDate) {
+    Text(
+        text = timelineDayLabel(date, today),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun TimelineHourRow(
+    row: TimelineRow.Hour,
+    topicById: Map<Long, Topic>,
+    iconStore: TopicIconStorage,
+    busyId: Long,
+    subtaskProgressById: Map<Long, SubtaskProgress>,
+    onCompleteClick: (Reminder) -> Unit,
+    onReminderClick: (Reminder) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("timeline_hour_${row.date}-${row.hour}"),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                text = String.format(Locale.ROOT, "%02d:00", row.hour),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .width(56.dp)
+                    .padding(top = 6.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (row.tasks.isEmpty()) {
+                    Spacer(modifier = Modifier.height(22.dp))
+                } else {
+                    row.tasks.forEach { reminder ->
+                        TimelineTaskCard(
+                            reminder = reminder,
+                            topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
+                            iconStore = iconStore,
+                            busy = reminder.id == busyId,
+                            subtaskProgress = subtaskProgressById[reminder.id],
+                            onCompleteClick = { onCompleteClick(reminder) },
+                            onClick = { onReminderClick(reminder) },
+                        )
+                    }
+                }
+            }
+        }
+        if (row.showDivider) {
+            DashedTimelineDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 56.dp, top = 2.dp, bottom = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun timelineDayLabel(date: LocalDate, today: LocalDate): String = when (date) {
+    today -> stringResource(R.string.completed_today)
+    today.plusDays(1) -> stringResource(R.string.day_tomorrow)
+    today.minusDays(1) -> stringResource(R.string.completed_yesterday)
+    else -> formatShortDate(date)
+}
+
+@Composable
+private fun DashedTimelineDivider(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    Canvas(modifier = modifier.height(1.dp)) {
+        val dash = 5.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash), 0f),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimelineTaskCard(
+    reminder: Reminder,
+    topics: List<Topic>,
+    iconStore: TopicIconStorage,
+    busy: Boolean,
+    subtaskProgress: SubtaskProgress?,
+    onCompleteClick: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val completed = reminder.isCompleted
+    val primaryTopic = topics.firstOrNull()
+    val urgencySpec = UrgencyColors.spec(reminder.urgency)
+    val iconContainer = when {
+        primaryTopic != null -> TopicColors.container(primaryTopic.colorKey)
+        reminder.urgency != Urgency.NORMAL -> urgencySpec.container
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val accent = primaryTopic?.let { TopicColors.accent(it.colorKey) } ?: urgencySpec.accent
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("reminder_item_${reminder.id}")
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(accent.copy(alpha = if (completed) 0.2f else 0.45f)),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(iconContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (primaryTopic != null) {
+                        TopicAvatar(
+                            iconKey = primaryTopic.iconKey,
+                            colorKey = primaryTopic.colorKey,
+                            customIconPath = primaryTopic.customIconPath,
+                            iconStore = iconStore,
+                            size = 34.dp,
+                            showBackground = false,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tasks),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = reminder.text,
+                        style = MaterialTheme.typography.titleMedium,
+                        textDecoration = if (completed) TextDecoration.LineThrough else null,
+                        color = if (completed) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    if (topics.isNotEmpty() || subtaskProgress != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            topics.forEach { topic ->
+                                TimelineTopicChip(topic = topic)
+                            }
+                            if (subtaskProgress != null) {
+                                TimelineTextChip(
+                                    text = stringResource(
+                                        R.string.subtasks_short_progress,
+                                        subtaskProgress.done,
+                                        subtaskProgress.total,
+                                    ),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    leadingIconRes = R.drawable.ic_check_circle,
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PriorityBars(urgency = reminder.urgency)
+                    CompleteCircleButton(
+                        reminderId = reminder.id,
+                        completed = completed,
+                        busy = busy,
+                        onClick = onCompleteClick,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineTopicChip(topic: Topic) {
+    Text(
+        text = topic.name,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun TimelineTextChip(
+    text: String,
+    contentColor: Color,
+    @DrawableRes leadingIconRes: Int? = null,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(
+                start = if (leadingIconRes == null) 10.dp else 6.dp,
+                end = 10.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (leadingIconRes != null) {
+            Icon(
+                painter = painterResource(leadingIconRes),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+        )
+    }
 }

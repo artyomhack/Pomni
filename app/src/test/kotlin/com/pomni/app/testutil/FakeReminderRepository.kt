@@ -1,6 +1,8 @@
 package com.pomni.app.testutil
 
+import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.PhotoRequiredException
+import com.pomni.app.data.normalizeCompletionPhotoPaths
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.TOPIC_NAME_MAX_LENGTH
 import com.pomni.app.data.TopicColorKeys
@@ -43,7 +45,7 @@ class FakeReminderRepository(
     val createCalls = mutableListOf<CreateCall>()
     val updateCalls = mutableListOf<Reminder>()
     val deleteCalls = mutableListOf<Long>()
-    val completeCalls = mutableListOf<Pair<Long, String?>>()
+    val completeCalls = mutableListOf<Pair<Long, List<String>>>()
     val getOrCreateTopicCalls = mutableListOf<String>()
     val updateCompletionCommentCalls = mutableListOf<Pair<Long, String?>>()
     var ensureDefaultTopicsCalled = false
@@ -117,14 +119,26 @@ class FakeReminderRepository(
         reminders.value = reminders.value.map { if (it.id == reminder.id) reminder else it }
     }
 
-    override suspend fun completeReminder(id: Long, photoPath: String?): Boolean {
-        completeCalls += id to photoPath
+    override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
+        val normalized = normalizeCompletionPhotoPaths(photoPaths)
+        completeCalls += id to normalized
         val current = reminders.value.firstOrNull { it.id == id } ?: return false
-        if (current.requirePhotoConfirmation && photoPath.isNullOrBlank()) {
+        require(normalized.size <= MAX_COMPLETION_PHOTOS) {
+            "Too many completion photos: ${normalized.size}"
+        }
+        if (current.requirePhotoConfirmation && normalized.isEmpty()) {
             throw PhotoRequiredException("photo confirmation required")
         }
         reminders.value = reminders.value.map {
-            if (it.id == id) it.copy(isCompleted = true, completionPhotoPath = photoPath) else it
+            if (it.id == id) {
+                it.copy(
+                    isCompleted = true,
+                    completionPhotoPath = normalized.firstOrNull(),
+                    completionPhotoPaths = normalized,
+                )
+            } else {
+                it
+            }
         }
         return true
     }
@@ -134,7 +148,15 @@ class FakeReminderRepository(
             completeReminder(id, null)
         } else {
             reminders.value = reminders.value.map {
-                if (it.id == id) it.copy(isCompleted = false, completionPhotoPath = null) else it
+                if (it.id == id) {
+                    it.copy(
+                        isCompleted = false,
+                        completionPhotoPath = null,
+                        completionPhotoPaths = emptyList(),
+                    )
+                } else {
+                    it
+                }
             }
         }
     }

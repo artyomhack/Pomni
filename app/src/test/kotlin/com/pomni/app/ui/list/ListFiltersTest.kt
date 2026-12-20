@@ -122,4 +122,23 @@ class ListFiltersTest {
         val groups = groupCompletedByDay(listOf(legacy), zone)
         assertEquals(LocalDate.of(2026, 12, 17), groups.single().day)
     }
+
+    @Test
+    fun `completedOnDayCount counts only reminders completed on requested day`() {
+        val items = listOf(
+            reminder(1, completed = true, completedDay = 19),
+            reminder(2, completed = true, completedDay = 19),
+            reminder(3, completed = true, completedDay = 18),
+            Reminder(
+                id = 4,
+                text = "R4",
+                dueAtUtc = millis(LocalDateTime.of(2026, 12, 19, 10, 0)),
+                isCompleted = false,
+                createdAtUtc = 1,
+            ),
+        )
+        assertEquals(2, completedOnDayCount(items, LocalDate.of(2026, 12, 19), zone))
+        assertEquals(1, completedOnDayCount(items, LocalDate.of(2026, 12, 18), zone))
+        assertEquals(0, completedOnDayCount(items, LocalDate.of(2026, 12, 20), zone))
+    }
 }

@@ -56,7 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pomni.app.R
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.ui.calendar.monthGrid
+import com.pomni.app.ui.formatClockTime
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.abs
@@ -304,12 +306,16 @@ fun PomniTimePickerSheet(
     initialMinute: Int,
     onConfirm: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
 ) {
     var hour by rememberSaveable { mutableIntStateOf(initialHour) }
     var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
     val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru")) }
     val dateLabel = remember(date) { date.format(dateFormatter) }
-    val timeLabel = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
+    val timeLabel = formatClockTime(hour, minute, timeFormat)
+    val is12Hour = timeFormat == TimeFormat.HOURS_12
+    val isPm = hour >= 12
+    val displayHour = ((hour + 11) % 12) + 1
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -371,20 +377,42 @@ fun PomniTimePickerSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TimePresetChip(
-                    label = stringResource(R.string.time_picker_morning),
+                    label = "${stringResource(R.string.time_period_morning)} ${formatClockTime(9, 0, timeFormat)}",
                     onClick = { hour = 9; minute = 0 },
                     modifier = Modifier.testTag("time_preset_morning"),
                 )
                 TimePresetChip(
-                    label = stringResource(R.string.time_picker_day),
+                    label = "${stringResource(R.string.time_period_day)} ${formatClockTime(14, 0, timeFormat)}",
                     onClick = { hour = 14; minute = 0 },
                     modifier = Modifier.testTag("time_preset_day"),
                 )
                 TimePresetChip(
-                    label = stringResource(R.string.time_picker_evening),
+                    label = "${stringResource(R.string.time_period_evening)} ${formatClockTime(18, 0, timeFormat)}",
                     onClick = { hour = 18; minute = 0 },
                     modifier = Modifier.testTag("time_preset_evening"),
                 )
+            }
+            if (is12Hour) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TimePeriodChip(
+                        label = stringResource(R.string.time_period_am),
+                        selected = !isPm,
+                        onClick = { hour = hour % 12 },
+                        modifier = Modifier.testTag("time_period_am"),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TimePeriodChip(
+                        label = stringResource(R.string.time_period_pm),
+                        selected = isPm,
+                        onClick = { hour = (hour % 12) + 12 },
+                        modifier = Modifier.testTag("time_period_pm"),
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
             Box(
@@ -406,9 +434,15 @@ fun PomniTimePickerSheet(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     WheelColumn(
-                        values = hours24(),
-                        selected = hour,
-                        onSelect = { hour = it },
+                        values = if (is12Hour) (1..12).toList() else hours24(),
+                        selected = if (is12Hour) displayHour else hour,
+                        onSelect = { value ->
+                            hour = if (is12Hour) {
+                                (value % 12) + if (isPm) 12 else 0
+                            } else {
+                                value
+                            }
+                        },
                         tagPrefix = "time_hour_",
                     )
                     Text(
@@ -449,6 +483,27 @@ fun PomniTimePickerSheet(
             }
         }
     }
+}
+
+@Composable
+private fun TimePeriodChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

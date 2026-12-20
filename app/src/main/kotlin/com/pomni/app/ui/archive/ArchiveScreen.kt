@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.resolvedTopicIds
@@ -39,6 +40,7 @@ fun ArchiveScreen(
     topics: List<Topic>,
     bottomBar: @Composable () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
     onReminderClick: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,6 +119,7 @@ fun ArchiveScreen(
                             busy = false,
                             onCompleteClick = { viewModel.setCompleted(reminder.id, false) },
                             onClick = { onReminderClick(reminder.id) },
+                            timeFormat = timeFormat,
                         )
                     }
                 }

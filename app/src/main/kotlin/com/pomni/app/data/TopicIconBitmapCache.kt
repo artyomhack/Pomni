@@ -22,6 +22,10 @@ internal object TopicIconBitmapCache {
         cache.put(key(path), bitmap)
     }
 
+    fun clear() {
+        cache.evictAll()
+    }
+
     suspend fun preload(iconStore: TopicIconStorage, path: String?): Bitmap? {
         val p = path?.takeIf { it.isNotBlank() } ?: return null
         cache.get(key(p))?.let { return it }

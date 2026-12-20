@@ -46,3 +46,32 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
         )
     }
 }
+
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `completion_versions` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`reminderId` INTEGER NOT NULL, " +
+                "`completedAtUtc` INTEGER NOT NULL, " +
+                "`dueAtUtc` INTEGER NOT NULL, " +
+                "`completionComment` TEXT, " +
+                "`completionPhotoPaths` TEXT NOT NULL, " +
+                "`isCurrent` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`reminderId`) REFERENCES `reminders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_completion_versions_reminderId` " +
+                "ON `completion_versions` (`reminderId`)",
+        )
+        // Текущие результаты уже выполненных напоминаний становятся первой версией истории.
+        db.execSQL(
+            "INSERT INTO completion_versions " +
+                "(reminderId, completedAtUtc, dueAtUtc, completionComment, completionPhotoPaths, isCurrent) " +
+                "SELECT id, COALESCE(completedAtUtc, dueAtUtc), dueAtUtc, completionComment, " +
+                "CASE WHEN completionPhotoPaths != '' THEN completionPhotoPaths " +
+                "ELSE COALESCE(completionPhotoPath, '') END, 1 " +
+                "FROM reminders WHERE isCompleted = 1",
+        )
+    }
+}

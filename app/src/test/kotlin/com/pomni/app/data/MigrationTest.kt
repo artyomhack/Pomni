@@ -11,6 +11,7 @@ import com.pomni.app.data.db.MIGRATION_2_3
 import com.pomni.app.data.db.MIGRATION_3_4
 import com.pomni.app.data.db.MIGRATION_4_5
 import com.pomni.app.data.db.MIGRATION_5_6
+import com.pomni.app.data.db.MIGRATION_6_7
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.resolvedCompletionPhotoPaths
@@ -77,11 +78,11 @@ class MigrationTest {
     @Test
     fun `room v3 opens migrated database and reads old row with default new fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
+        helper.runMigrationsAndValidate(dbPath(), 7, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .allowMainThreadQueries()
             .build()
         try {
@@ -111,11 +112,11 @@ class MigrationTest {
     @Test
     fun `migrated database stores and reads new completion fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
+        helper.runMigrationsAndValidate(dbPath(), 7, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .allowMainThreadQueries()
             .build()
         try {
@@ -285,6 +286,47 @@ class MigrationTest {
                 assertTrue(cursor.moveToNext())
                 assertTrue(cursor.isNull(1))
                 assertEquals("", cursor.getString(2))
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun `migration 6 to 7 creates completion versions for completed reminders`() {
+        val db = helper.createDatabase(dbPath(), 6)
+        db.execSQL(
+            "INSERT INTO reminders (id, text, dueAtUtc, urgency, topicId, topicIds, isCompleted, recurrence, " +
+                "repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, " +
+                "descriptionVoiceDurationMs, completionPhotoPath, completionPhotoPaths, createdAtUtc, " +
+                "completedAtUtc, completionComment) " +
+                "VALUES (1, 'С фото', 5000, 'NORMAL', NULL, '', 1, 'NONE', '', 1, 0, NULL, NULL, NULL, " +
+                "'photos/a.jpg', 'photos/a.jpg,photos/b.jpg', 100, 700, 'Готово')",
+        )
+        db.execSQL(
+            "INSERT INTO reminders (id, text, dueAtUtc, urgency, topicId, topicIds, isCompleted, recurrence, " +
+                "repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, " +
+                "descriptionVoiceDurationMs, completionPhotoPath, completionPhotoPaths, createdAtUtc, " +
+                "completedAtUtc, completionComment) " +
+                "VALUES (2, 'Активное', 6000, 'NORMAL', NULL, '', 0, 'NONE', '', 0, 0, NULL, NULL, NULL, " +
+                "NULL, '', 100, NULL, NULL)",
+        )
+        db.close()
+
+        val migrated = helper.runMigrationsAndValidate(dbPath(), 7, true, MIGRATION_6_7)
+        try {
+            migrated.query(
+                "SELECT reminderId, completedAtUtc, dueAtUtc, completionComment, completionPhotoPaths, isCurrent " +
+                    "FROM completion_versions ORDER BY reminderId",
+            ).use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals(700L, cursor.getLong(1))
+                assertEquals(5000L, cursor.getLong(2))
+                assertEquals("Готово", cursor.getString(3))
+                assertEquals("photos/a.jpg,photos/b.jpg", cursor.getString(4))
+                assertEquals(1, cursor.getInt(5))
             }
         } finally {
             migrated.close()

@@ -34,7 +34,13 @@ class FakeReminderDao : ReminderDao {
 
     override suspend fun getActive(): List<Reminder> = state.value.filter { !it.isCompleted }
 
+    override suspend fun getAll(): List<Reminder> = state.value.sortedBy { it.id }
+
     override suspend fun insert(reminder: Reminder): Long = insertSync(reminder)
+
+    override suspend fun insertAll(reminders: List<Reminder>) {
+        reminders.forEach { insertSync(it) }
+    }
 
     override suspend fun update(reminder: Reminder) {
         state.value = state.value.map { if (it.id == reminder.id) reminder else it }
@@ -42,6 +48,10 @@ class FakeReminderDao : ReminderDao {
 
     override suspend fun deleteById(id: Long) {
         state.value = state.value.filterNot { it.id == id }
+    }
+
+    override suspend fun deleteAll() {
+        state.value = emptyList()
     }
 
     override suspend fun setCompleted(id: Long, completed: Boolean) {
@@ -75,7 +85,15 @@ class FakeTopicDao : TopicDao {
 
     override suspend fun getById(id: Long): Topic? = state.value.firstOrNull { it.id == id }
 
+    override suspend fun getAll(): List<Topic> = state.value.sortedBy { it.id }
+
     override suspend fun insert(topic: Topic): Long = insertSync(topic)
+
+    override suspend fun insertAll(topics: List<Topic>) {
+        topics.forEach { topic ->
+            state.value = state.value.filterNot { it.id == topic.id } + topic
+        }
+    }
 
     override suspend fun update(topic: Topic) {
         state.value = state.value.map { if (it.id == topic.id) topic else it }
@@ -83,5 +101,85 @@ class FakeTopicDao : TopicDao {
 
     override suspend fun deleteById(id: Long) {
         state.value = state.value.filterNot { it.id == id }
+    }
+
+    override suspend fun deleteAll() {
+        state.value = emptyList()
+    }
+}
+
+/** In-memory замена Room-DAO истории выполнения. */
+class FakeCompletionVersionDao : com.pomni.app.data.db.CompletionVersionDao {
+    private val state = MutableStateFlow<List<com.pomni.app.data.db.CompletionVersion>>(emptyList())
+    private var nextId = 1L
+
+    private fun sortedFor(reminderId: Long): List<com.pomni.app.data.db.CompletionVersion> =
+        state.value.filter { it.reminderId == reminderId }
+            .sortedWith(compareByDescending<com.pomni.app.data.db.CompletionVersion> { it.completedAtUtc }.thenByDescending { it.id })
+
+    override fun observeForReminder(reminderId: Long): Flow<List<com.pomni.app.data.db.CompletionVersion>> =
+        state.map { list ->
+            list.filter { it.reminderId == reminderId }
+                .sortedWith(compareByDescending<com.pomni.app.data.db.CompletionVersion> { it.completedAtUtc }.thenByDescending { it.id })
+        }
+
+    override fun observeAll(): Flow<List<com.pomni.app.data.db.CompletionVersion>> =
+        state.map { list ->
+            list.sortedWith(
+                compareBy<com.pomni.app.data.db.CompletionVersion> { it.reminderId }
+                    .thenByDescending { it.completedAtUtc }
+                    .thenByDescending { it.id },
+            )
+        }
+
+    override suspend fun getForReminder(reminderId: Long) = sortedFor(reminderId)
+
+    override suspend fun getById(id: Long) = state.value.firstOrNull { it.id == id }
+
+    override suspend fun getCurrentForReminder(reminderId: Long) =
+        sortedFor(reminderId).firstOrNull { it.isCurrent }
+
+    override suspend fun getAll(): List<com.pomni.app.data.db.CompletionVersion> = state.value.sortedBy { it.id }
+
+    override suspend fun insert(version: com.pomni.app.data.db.CompletionVersion): Long {
+        val id = if (version.id != 0L) version.id else nextId
+        if (id >= nextId) nextId = id + 1
+        state.value = state.value + version.copy(id = id)
+        return id
+    }
+
+    override suspend fun insertAll(versions: List<com.pomni.app.data.db.CompletionVersion>) {
+        versions.forEach { v ->
+            state.value = state.value.filterNot { it.id == v.id } + v
+            if (v.id >= nextId) nextId = v.id + 1
+        }
+    }
+
+    override suspend fun update(version: com.pomni.app.data.db.CompletionVersion) {
+        state.value = state.value.map { if (it.id == version.id) version else it }
+    }
+
+    override suspend fun deleteById(id: Long) {
+        state.value = state.value.filterNot { it.id == id }
+    }
+
+    override suspend fun deleteByIds(ids: List<Long>) {
+        state.value = state.value.filterNot { it.id in ids }
+    }
+
+    override suspend fun deleteByReminderId(reminderId: Long) {
+        state.value = state.value.filterNot { it.reminderId == reminderId }
+    }
+
+    override suspend fun deleteAll() {
+        state.value = emptyList()
+    }
+
+    override suspend fun clearCurrent(reminderId: Long) {
+        state.value = state.value.map { if (it.reminderId == reminderId) it.copy(isCurrent = false) else it }
+    }
+
+    override suspend fun markCurrent(id: Long) {
+        state.value = state.value.map { if (it.id == id) it.copy(isCurrent = true) else it }
     }
 }

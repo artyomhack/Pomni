@@ -21,12 +21,21 @@ interface TopicDao {
     @Query("SELECT * FROM topics WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): Topic?
 
+    @Query("SELECT * FROM topics ORDER BY id ASC")
+    suspend fun getAll(): List<Topic>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(topic: Topic): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(topics: List<Topic>)
 
     @Update
     suspend fun update(topic: Topic)
 
     @Query("DELETE FROM topics WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM topics")
+    suspend fun deleteAll()
 }

@@ -26,8 +26,14 @@ fun filterReminders(
     filter: ReminderFilterState,
     zone: ZoneId,
 ): List<Reminder> = reminders.filter { reminder ->
+    // Выполненные относятся к дню фактического выполнения, а не к изначально запланированному.
+    val dayTime = if (reminder.isCompleted) {
+        reminder.completedAtUtc ?: reminder.dueAtUtc
+    } else {
+        reminder.dueAtUtc
+    }
     val matchesDay = filter.selectedDay == null ||
-        localDate(reminder.dueAtUtc, zone) == filter.selectedDay
+        localDate(dayTime, zone) == filter.selectedDay
     val matchesTopic = filter.selectedTopicIds.isEmpty() ||
         reminder.resolvedTopicIds.any { it in filter.selectedTopicIds }
     val matchesUrgency = filter.selectedUrgencies.isEmpty() ||

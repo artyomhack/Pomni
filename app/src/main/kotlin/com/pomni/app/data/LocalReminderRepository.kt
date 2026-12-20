@@ -1,11 +1,15 @@
 package com.pomni.app.data
 
+import com.pomni.app.data.db.CompletionVersion
+import com.pomni.app.data.db.CompletionVersionDao
+import com.pomni.app.data.db.MAX_COMPLETION_VERSIONS
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.ReminderDao
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.TopicDao
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import kotlinx.coroutines.flow.Flow
 import java.time.Clock
 import java.time.DayOfWeek
@@ -13,13 +17,17 @@ import java.time.DayOfWeek
 class LocalReminderRepository(
     private val reminderDao: ReminderDao,
     private val topicDao: TopicDao,
+    private val versionDao: CompletionVersionDao,
     private val clock: Clock,
+    private val onDeletePhotoFiles: (List<String>) -> Unit = {},
 ) : ReminderRepository {
     override fun observeActive(): Flow<List<Reminder>> = reminderDao.observeActive()
 
     override fun observeCompleted(): Flow<List<Reminder>> = reminderDao.observeCompleted()
 
     override fun observeTopics(): Flow<List<Topic>> = topicDao.observeAll()
+
+    override fun observeAllVersions(): Flow<List<CompletionVersion>> = versionDao.observeAll()
 
     override suspend fun getReminder(id: Long): Reminder? = reminderDao.getById(id)
 
@@ -60,7 +68,15 @@ class LocalReminderRepository(
     }
 
     override suspend fun updateReminder(reminder: Reminder) {
+        val previous = reminderDao.getById(reminder.id)
+        if (previous?.isCompleted == true && !reminder.isCompleted) {
+            // Переход «выполнено → активно» вне setCompleted: сохраняем прежний результат как версию.
+            syncCurrentVersion(previous)
+        }
         reminderDao.update(reminder)
+        if (reminder.isCompleted) {
+            syncCurrentVersion(reminder)
+        }
     }
 
     override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
@@ -72,15 +88,28 @@ class LocalReminderRepository(
         if (current.requirePhotoConfirmation && normalized.isEmpty()) {
             throw PhotoRequiredException("Photo confirmation is required to complete reminder $id")
         }
+        val completedAt = clock.millis()
         reminderDao.update(
             current.copy(
                 isCompleted = true,
                 completionPhotoPath = normalized.firstOrNull(),
                 completionPhotoPaths = normalized,
-                completedAtUtc = clock.millis(),
+                completedAtUtc = completedAt,
                 completionComment = null,
             ),
         )
+        versionDao.clearCurrent(id)
+        versionDao.insert(
+            CompletionVersion(
+                reminderId = id,
+                completedAtUtc = completedAt,
+                dueAtUtc = current.dueAtUtc,
+                completionComment = null,
+                completionPhotoPaths = normalized,
+                isCurrent = true,
+            ),
+        )
+        trimVersions(id)
         return true
     }
 
@@ -90,6 +119,10 @@ class LocalReminderRepository(
             return
         }
         val current = reminderDao.getById(id) ?: return
+        if (current.isCompleted) {
+            // Отмена выполнения не стирает результат: он остаётся текущей версией в истории.
+            syncCurrentVersion(current)
+        }
         reminderDao.update(
             current.copy(
                 isCompleted = false,
@@ -103,15 +136,151 @@ class LocalReminderRepository(
 
     override suspend fun updateCompletionComment(id: Long, comment: String?) {
         val current = reminderDao.getById(id) ?: return
-        reminderDao.update(
-            current.copy(
-                completionComment = comment?.trim()?.takeIf { it.isNotEmpty() },
-            ),
+        val updated = current.copy(
+            completionComment = comment?.trim()?.takeIf { it.isNotEmpty() },
         )
+        reminderDao.update(updated)
+        if (updated.isCompleted) {
+            syncCurrentVersion(updated)
+        }
     }
 
     override suspend fun deleteReminder(id: Long) {
+        val current = reminderDao.getById(id)
+        val versions = versionDao.getForReminder(id)
+        val candidateFiles = versions.flatMap { it.completionPhotoPaths } +
+            current?.resolvedCompletionPhotoPaths.orEmpty()
+        // Удаляем версии явно, чтобы это работало и с in-memory DAO без каскада.
+        versionDao.deleteByReminderId(id)
         reminderDao.deleteById(id)
+        cleanupUnreferencedFiles(candidateFiles)
+    }
+
+    override suspend fun getVersions(reminderId: Long): List<CompletionVersion> =
+        versionDao.getForReminder(reminderId)
+
+    override suspend fun getVersion(versionId: Long): CompletionVersion? = versionDao.getById(versionId)
+
+    override suspend fun restoreVersion(versionId: Long): Boolean {
+        val version = versionDao.getById(versionId) ?: return false
+        val current = reminderDao.getById(version.reminderId) ?: return false
+        if (current.isCompleted) {
+            // Текущий результат тоже сохраняется как версия перед заменой.
+            syncCurrentVersion(current)
+        }
+        versionDao.clearCurrent(current.id)
+        versionDao.markCurrent(version.id)
+        reminderDao.update(
+            current.copy(
+                isCompleted = true,
+                completionPhotoPath = version.completionPhotoPaths.firstOrNull(),
+                completionPhotoPaths = version.completionPhotoPaths,
+                completedAtUtc = version.completedAtUtc,
+                completionComment = version.completionComment,
+            ),
+        )
+        return true
+    }
+
+    override suspend fun restoreLatestVersion(reminderId: Long): Boolean {
+        val version = versionDao.getCurrentForReminder(reminderId)
+            ?: versionDao.getForReminder(reminderId).firstOrNull()
+            ?: return false
+        return restoreVersion(version.id)
+    }
+
+    override suspend fun deleteVersion(versionId: Long): Boolean {
+        val version = versionDao.getById(versionId) ?: return false
+        val reminder = reminderDao.getById(version.reminderId)
+        versionDao.deleteById(versionId)
+        if (version.isCurrent && reminder != null) {
+            if (reminder.isCompleted) {
+                reminderDao.update(
+                    reminder.copy(
+                        isCompleted = false,
+                        completionPhotoPath = null,
+                        completionPhotoPaths = emptyList(),
+                        completedAtUtc = null,
+                        completionComment = null,
+                    ),
+                )
+            }
+            versionDao.getForReminder(version.reminderId).firstOrNull()?.let {
+                versionDao.markCurrent(it.id)
+            }
+        }
+        cleanupUnreferencedFiles(version.completionPhotoPaths)
+        return true
+    }
+
+    override suspend fun clearVersionHistory(reminderId: Long): Int {
+        val versions = versionDao.getForReminder(reminderId)
+        if (versions.isEmpty()) return 0
+        val current = versions.firstOrNull { it.isCurrent } ?: versions.first()
+        if (!current.isCurrent) versionDao.markCurrent(current.id)
+        val toDelete = versions.filter { it.id != current.id }
+        if (toDelete.isEmpty()) return 0
+        versionDao.deleteByIds(toDelete.map { it.id })
+        cleanupUnreferencedFiles(toDelete.flatMap { it.completionPhotoPaths })
+        return toDelete.size
+    }
+
+    /** Обновляет текущую версию выполненного напоминания или создаёт её при отсутствии. */
+    private suspend fun syncCurrentVersion(reminder: Reminder) {
+        if (!reminder.isCompleted) return
+        val photos = normalizeCompletionPhotoPaths(reminder.resolvedCompletionPhotoPaths)
+        val completedAt = reminder.completedAtUtc ?: reminder.dueAtUtc
+        val existing = versionDao.getCurrentForReminder(reminder.id)
+        if (existing == null) {
+            versionDao.clearCurrent(reminder.id)
+            versionDao.insert(
+                CompletionVersion(
+                    reminderId = reminder.id,
+                    completedAtUtc = completedAt,
+                    dueAtUtc = reminder.dueAtUtc,
+                    completionComment = reminder.completionComment,
+                    completionPhotoPaths = photos,
+                    isCurrent = true,
+                ),
+            )
+            trimVersions(reminder.id)
+        } else {
+            versionDao.update(
+                existing.copy(
+                    completedAtUtc = completedAt,
+                    dueAtUtc = reminder.dueAtUtc,
+                    completionComment = reminder.completionComment,
+                    completionPhotoPaths = photos,
+                    isCurrent = true,
+                ),
+            )
+        }
+    }
+
+    private suspend fun trimVersions(reminderId: Long) {
+        val versions = versionDao.getForReminder(reminderId)
+        if (versions.size <= MAX_COMPLETION_VERSIONS) return
+        val keep = versions.take(MAX_COMPLETION_VERSIONS).toMutableList()
+        val current = versions.firstOrNull { it.isCurrent }
+        if (current != null && keep.none { it.id == current.id }) keep.add(current)
+        val keepIds = keep.map { it.id }.toSet()
+        val toDelete = versions.filter { it.id !in keepIds }
+        if (toDelete.isEmpty()) return
+        versionDao.deleteByIds(toDelete.map { it.id })
+        cleanupUnreferencedFiles(toDelete.flatMap { it.completionPhotoPaths })
+    }
+
+    private suspend fun cleanupUnreferencedFiles(candidates: Collection<String>) {
+        if (candidates.isEmpty()) return
+        val referenced = mutableSetOf<String>()
+        reminderDao.getAll().forEach { reminder ->
+            referenced.addAll(reminder.resolvedCompletionPhotoPaths)
+        }
+        versionDao.getAll().forEach { version ->
+            referenced.addAll(version.completionPhotoPaths)
+        }
+        val toDelete = candidates.filter { it.isNotBlank() && it !in referenced }.distinct()
+        if (toDelete.isNotEmpty()) onDeletePhotoFiles(toDelete)
     }
 
     override suspend fun getOrCreateTopic(name: String): Long {

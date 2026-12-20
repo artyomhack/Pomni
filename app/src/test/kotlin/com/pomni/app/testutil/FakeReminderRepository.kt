@@ -9,9 +9,12 @@ import com.pomni.app.data.TopicColorKeys
 import com.pomni.app.data.TopicIconKeys
 import com.pomni.app.data.TopicSaveResult
 import com.pomni.app.data.db.Recurrence
+import com.pomni.app.data.db.CompletionVersion
+import com.pomni.app.data.db.MAX_COMPLETION_VERSIONS
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -39,8 +42,10 @@ class FakeReminderRepository(
 
     private val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     private val topics = MutableStateFlow<List<Topic>>(emptyList())
+    private val versions = MutableStateFlow<List<CompletionVersion>>(emptyList())
     private var nextReminderId = 1L
     private var nextTopicId = 1L
+    private var nextVersionId = 1L
 
     val createCalls = mutableListOf<CreateCall>()
     val updateCalls = mutableListOf<Reminder>()
@@ -73,6 +78,8 @@ class FakeReminderRepository(
         reminders.map { list -> list.filter { it.isCompleted }.sortedBy { it.dueAtUtc } }
 
     override fun observeTopics(): Flow<List<Topic>> = topics
+
+    override fun observeAllVersions(): Flow<List<CompletionVersion>> = versions
 
     override suspend fun getReminder(id: Long): Reminder? = reminders.value.firstOrNull { it.id == id }
 
@@ -116,7 +123,50 @@ class FakeReminderRepository(
 
     override suspend fun updateReminder(reminder: Reminder) {
         updateCalls += reminder
+        val previous = reminders.value.firstOrNull { it.id == reminder.id }
+        if (previous?.isCompleted == true && !reminder.isCompleted) {
+            syncCurrentVersion(previous)
+        }
         reminders.value = reminders.value.map { if (it.id == reminder.id) reminder else it }
+        if (reminder.isCompleted) {
+            syncCurrentVersion(reminder)
+        }
+    }
+
+    private fun syncCurrentVersion(reminder: Reminder) {
+        if (!reminder.isCompleted) return
+        val photos = normalizeCompletionPhotoPaths(reminder.resolvedCompletionPhotoPaths)
+        val completedAt = reminder.completedAtUtc ?: reminder.dueAtUtc
+        val existing = versions.value.firstOrNull { it.reminderId == reminder.id && it.isCurrent }
+        if (existing == null) {
+            versions.value = versions.value.map {
+                if (it.reminderId == reminder.id) it.copy(isCurrent = false) else it
+            }
+            insertVersion(
+                CompletionVersion(
+                    reminderId = reminder.id,
+                    completedAtUtc = completedAt,
+                    dueAtUtc = reminder.dueAtUtc,
+                    completionComment = reminder.completionComment,
+                    completionPhotoPaths = photos,
+                    isCurrent = true,
+                ),
+            )
+        } else {
+            versions.value = versions.value.map {
+                if (it.id == existing.id) {
+                    existing.copy(
+                        completedAtUtc = completedAt,
+                        dueAtUtc = reminder.dueAtUtc,
+                        completionComment = reminder.completionComment,
+                        completionPhotoPaths = photos,
+                        isCurrent = true,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
     }
 
     override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
@@ -129,17 +179,30 @@ class FakeReminderRepository(
         if (current.requirePhotoConfirmation && normalized.isEmpty()) {
             throw PhotoRequiredException("photo confirmation required")
         }
+        val completedAt = clock.millis()
         reminders.value = reminders.value.map {
             if (it.id == id) {
                 it.copy(
                     isCompleted = true,
                     completionPhotoPath = normalized.firstOrNull(),
                     completionPhotoPaths = normalized,
+                    completedAtUtc = completedAt,
+                    completionComment = null,
                 )
             } else {
                 it
             }
         }
+        versions.value = versions.value.map { if (it.reminderId == id) it.copy(isCurrent = false) else it }
+        insertVersion(
+            CompletionVersion(
+                reminderId = id,
+                completedAtUtc = completedAt,
+                dueAtUtc = current.dueAtUtc,
+                completionPhotoPaths = normalized,
+                isCurrent = true,
+            ),
+        )
         return true
     }
 
@@ -147,12 +210,18 @@ class FakeReminderRepository(
         if (completed) {
             completeReminder(id, null)
         } else {
+            val existing = reminders.value.firstOrNull { it.id == id }
+            if (existing != null && existing.isCompleted) {
+                syncCurrentVersion(existing)
+            }
             reminders.value = reminders.value.map {
                 if (it.id == id) {
                     it.copy(
                         isCompleted = false,
                         completionPhotoPath = null,
                         completionPhotoPaths = emptyList(),
+                        completedAtUtc = null,
+                        completionComment = null,
                     )
                 } else {
                     it
@@ -167,11 +236,100 @@ class FakeReminderRepository(
         reminders.value = reminders.value.map {
             if (it.id == id) it.copy(completionComment = normalized) else it
         }
+        val reminder = reminders.value.firstOrNull { it.id == id }
+        if (reminder?.isCompleted == true) {
+            versions.value = versions.value.map {
+                if (it.reminderId == id && it.isCurrent) it.copy(completionComment = normalized) else it
+            }
+        }
     }
 
     override suspend fun deleteReminder(id: Long) {
         deleteCalls += id
         reminders.value = reminders.value.filterNot { it.id == id }
+        versions.value = versions.value.filterNot { it.reminderId == id }
+    }
+
+    private fun insertVersion(version: CompletionVersion): Long {
+        val id = if (version.id != 0L) version.id else nextVersionId
+        if (id >= nextVersionId) nextVersionId = id + 1
+        versions.value = versions.value + version.copy(id = id)
+        val forReminder = versions.value.filter { it.reminderId == version.reminderId }
+            .sortedWith(compareByDescending<CompletionVersion> { it.completedAtUtc }.thenByDescending { it.id })
+        val keep = forReminder.take(MAX_COMPLETION_VERSIONS).map { it.id }.toSet()
+        versions.value = versions.value.filter { it.reminderId != version.reminderId || it.id in keep }
+        return id
+    }
+
+    override suspend fun getVersions(reminderId: Long): List<CompletionVersion> =
+        versions.value.filter { it.reminderId == reminderId }
+            .sortedWith(compareByDescending<CompletionVersion> { it.completedAtUtc }.thenByDescending { it.id })
+
+    override suspend fun getVersion(versionId: Long): CompletionVersion? = versions.value.firstOrNull { it.id == versionId }
+
+    override suspend fun restoreVersion(versionId: Long): Boolean {
+        val version = versions.value.firstOrNull { it.id == versionId } ?: return false
+        val current = reminders.value.firstOrNull { it.id == version.reminderId } ?: return false
+        versions.value = versions.value.map {
+            if (it.reminderId == current.id) it.copy(isCurrent = it.id == version.id) else it
+        }
+        reminders.value = reminders.value.map {
+            if (it.id == current.id) {
+                it.copy(
+                    isCompleted = true,
+                    completionPhotoPath = version.completionPhotoPaths.firstOrNull(),
+                    completionPhotoPaths = version.completionPhotoPaths,
+                    completedAtUtc = version.completedAtUtc,
+                    completionComment = version.completionComment,
+                )
+            } else {
+                it
+            }
+        }
+        return true
+    }
+
+    override suspend fun restoreLatestVersion(reminderId: Long): Boolean {
+        val version = getVersions(reminderId).firstOrNull { it.isCurrent }
+            ?: getVersions(reminderId).firstOrNull()
+            ?: return false
+        return restoreVersion(version.id)
+    }
+
+    override suspend fun deleteVersion(versionId: Long): Boolean {
+        val version = versions.value.firstOrNull { it.id == versionId } ?: return false
+        versions.value = versions.value.filterNot { it.id == versionId }
+        if (version.isCurrent) {
+            val reminder = reminders.value.firstOrNull { it.id == version.reminderId }
+            if (reminder?.isCompleted == true) {
+                reminders.value = reminders.value.map {
+                    if (it.id == reminder.id) {
+                        it.copy(
+                            isCompleted = false,
+                            completionPhotoPath = null,
+                            completionPhotoPaths = emptyList(),
+                            completedAtUtc = null,
+                            completionComment = null,
+                        )
+                    } else {
+                        it
+                    }
+                }
+            }
+            getVersions(version.reminderId).firstOrNull()?.let { next ->
+                versions.value = versions.value.map { if (it.id == next.id) it.copy(isCurrent = true) else it }
+            }
+        }
+        return true
+    }
+
+    override suspend fun clearVersionHistory(reminderId: Long): Int {
+        val versionsFor = getVersions(reminderId)
+        if (versionsFor.isEmpty()) return 0
+        val current = versionsFor.firstOrNull { it.isCurrent } ?: versionsFor.first()
+        val toDelete = versionsFor.filter { it.id != current.id }
+        versions.value = versions.value.filterNot { it.id in toDelete.map { v -> v.id } }
+        return toDelete.size
     }
 
     override suspend fun getOrCreateTopic(name: String): Long {

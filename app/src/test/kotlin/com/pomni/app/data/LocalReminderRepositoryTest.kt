@@ -4,6 +4,7 @@ import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.testutil.FakeCompletionVersionDao
 import com.pomni.app.testutil.FakeReminderDao
 import com.pomni.app.testutil.FakeTopicDao
 import kotlinx.coroutines.flow.first
@@ -36,7 +37,7 @@ class LocalReminderRepositoryTest {
     fun setUp() {
         reminderDao = FakeReminderDao()
         topicDao = FakeTopicDao()
-        repository = LocalReminderRepository(reminderDao, topicDao, clock)
+        repository = LocalReminderRepository(reminderDao, topicDao, FakeCompletionVersionDao(), clock)
     }
 
     // --- createReminder / updateReminder ---

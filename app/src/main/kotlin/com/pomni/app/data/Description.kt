@@ -123,6 +123,41 @@ fun decodeReminderDescription(reminder: Reminder): List<DescriptionBlock> {
     return blocks
 }
 
+/** Текст заметок: все абзацы описания, склеенные через перевод строки. */
+fun descriptionNotes(blocks: List<DescriptionBlock>): String =
+    blocks.filterIsInstance<DescriptionBlock.Paragraph>().joinToString("\n") { it.text }
+
+/**
+ * Заменяет абзацы-заметки новым текстом, сохраняя подзадачи, голосовые заметки
+ * и (если абзац один) его начертание/зачёркивание.
+ */
+fun setDescriptionNotes(blocks: List<DescriptionBlock>, notes: String): List<DescriptionBlock> {
+    if (notes == descriptionNotes(blocks)) return blocks
+    if (notes.isBlank()) return blocks.filterNot { it is DescriptionBlock.Paragraph }
+    val paragraphs = blocks.filterIsInstance<DescriptionBlock.Paragraph>()
+    val template = paragraphs.singleOrNull()
+    val newParagraph = DescriptionBlock.Paragraph(
+        text = notes,
+        bold = template?.bold ?: false,
+        strike = template?.strike ?: false,
+    )
+    val firstParagraphIndex = blocks.indexOfFirst { it is DescriptionBlock.Paragraph }
+    if (firstParagraphIndex < 0) return listOf(newParagraph) + blocks
+    val result = mutableListOf<DescriptionBlock>()
+    var inserted = false
+    blocks.forEach { block ->
+        if (block is DescriptionBlock.Paragraph) {
+            if (!inserted) {
+                result += newParagraph
+                inserted = true
+            }
+        } else {
+            result += block
+        }
+    }
+    return result
+}
+
 /** Переключает чекпоинт с указанным индексом среди всех блоков описания. */
 fun toggleChecklistItem(blocks: List<DescriptionBlock>, index: Int, checked: Boolean): List<DescriptionBlock> =
     blocks.mapIndexed { i, block ->

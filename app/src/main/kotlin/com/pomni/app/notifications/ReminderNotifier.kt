@@ -12,14 +12,15 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.pomni.app.MainActivity
 import com.pomni.app.R
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import com.pomni.app.ui.formatDueAt
 
-class ReminderNotifier(context: Context) {
+class ReminderNotifier(
+    context: Context,
+    private val timeFormatProvider: () -> TimeFormat = { TimeFormat.HOURS_24 },
+) {
 
     private val appContext = context.applicationContext
     private val notificationManager = appContext.getSystemService(NotificationManager::class.java)
@@ -65,7 +66,7 @@ class ReminderNotifier(context: Context) {
                 },
             )
             .setContentTitle(reminder.text)
-            .setContentText(formatDueAt(reminder.dueAtUtc))
+            .setContentText(formatDueAt(reminder.dueAtUtc, timeFormatProvider()))
             .setContentIntent(contentIntent())
             .setAutoCancel(true)
             .setPriority(priorityFor(reminder.urgency))
@@ -81,11 +82,6 @@ class ReminderNotifier(context: Context) {
     fun cancel(reminderId: Long) {
         NotificationManagerCompat.from(appContext).cancel(reminderId.toInt())
     }
-
-    private fun formatDueAt(dueAtUtc: Long): String =
-        Instant.ofEpochMilli(dueAtUtc)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.getDefault()))
 
     private fun priorityFor(urgency: Urgency): Int = when (urgency) {
         Urgency.URGENT, Urgency.IMPORTANT -> NotificationCompat.PRIORITY_HIGH

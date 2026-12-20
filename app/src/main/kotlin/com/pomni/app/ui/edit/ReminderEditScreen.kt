@@ -2,7 +2,10 @@ package com.pomni.app.ui.edit
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,11 +63,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +81,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.addChecklistItem
+import com.pomni.app.data.descriptionNotes
 import com.pomni.app.data.removeDescriptionBlock
 import com.pomni.app.data.setChecklistItemText
 import com.pomni.app.data.toggleChecklistItem
@@ -81,8 +96,9 @@ import com.pomni.app.ui.PhotoSelectionDialog
 import com.pomni.app.ui.PhotoThumbnailView
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.description.DescriptionEditorDialog
-import com.pomni.app.ui.description.formatVoiceDuration
+import com.pomni.app.ui.formatClockTime
 import com.pomni.app.ui.formatShortDate
+import com.pomni.app.ui.list.VoiceInputViewModel
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
 import com.pomni.app.ui.theme.UrgencyColors
@@ -102,6 +118,8 @@ fun ReminderEditScreen(
     iconStore: TopicIconStorage,
     onDone: (saved: Boolean) -> Unit,
     allowPastDates: Boolean = false,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
+    voiceViewModel: VoiceInputViewModel? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -128,11 +146,9 @@ fun ReminderEditScreen(
         when {
             state.isSaved -> {
                 sessionCommitted.value = true
-                val filesToDelete = (state.originalCompletionPhotos - state.completionPhotos.toSet())
-                    .toMutableSet()
-                if (state.uncompletedOnSave) {
-                    filesToDelete.addAll(sessionAddedPhotos)
-                }
+                // Фото, оставшиеся в сохранённом результате, не удаляем: при возврате
+                // в активные они живут в версии выполнения (включая добавленные в сессии).
+                val filesToDelete = state.originalCompletionPhotos - state.completionPhotos.toSet()
                 filesToDelete.forEach { photoStore.delete(it) }
                 onDone(true)
             }
@@ -180,7 +196,9 @@ fun ReminderEditScreen(
     var recurrenceSheetOpen by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var newSubtaskText by rememberSaveable { mutableStateOf("") }
-    val timeText = remember(selectedTime) { String.format(Locale.ROOT, "%02d:%02d", selectedTime.hour, selectedTime.minute) }
+    val timeText = remember(selectedTime, timeFormat) {
+        formatClockTime(selectedTime.hour, selectedTime.minute, timeFormat)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -230,24 +248,72 @@ fun ReminderEditScreen(
             }
 
             EditCard {
-                Text(
-                    text = stringResource(R.string.text_field_label),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                FieldLabelRow(
+                    label = stringResource(R.string.text_field_label),
+                    hasText = state.text.isNotEmpty(),
+                    onClear = { viewModel.onTextChange("") },
+                    clearContentDescription = stringResource(R.string.title_clear_action),
+                    clearTag = "reminder_text_clear",
                 )
-                TextField(
+                PomniInputField(
                     value = state.text,
                     onValueChange = viewModel::onTextChange,
+                    placeholder = stringResource(R.string.title_field_placeholder),
                     isError = state.textError != null,
-                    supportingText = state.textError?.let { error ->
-                        { Text(stringResource(errorRes(error))) }
-                    },
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = pomniInlineTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reminder_text_field"),
+                    fieldTag = "reminder_text_field",
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val error = state.textError
+                    if (error != null) {
+                        Text(
+                            text = stringResource(errorRes(error)),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("reminder_text_error"),
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    val overLimit = state.text.length > ReminderEditViewModel.MAX_TEXT_LENGTH
+                    Text(
+                        text = stringResource(
+                            R.string.text_counter,
+                            state.text.length,
+                            ReminderEditViewModel.MAX_TEXT_LENGTH,
+                        ),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = if (error != null || overLimit) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.testTag("reminder_text_counter"),
+                    )
+                }
+            }
+
+            val notesText = descriptionNotes(state.description)
+            EditCard {
+                FieldLabelRow(
+                    label = stringResource(R.string.notes_title),
+                    hasText = notesText.isNotEmpty(),
+                    onClear = { viewModel.onNotesChange("") },
+                    clearContentDescription = stringResource(R.string.notes_clear_action),
+                    clearTag = "notes_clear",
+                    onExpand = { descriptionEditorOpen = true },
+                    expandContentDescription = stringResource(R.string.notes_expand_action),
+                    expandTag = "notes_expand",
+                )
+                PomniInputField(
+                    value = notesText,
+                    onValueChange = viewModel::onNotesChange,
+                    placeholder = stringResource(R.string.notes_placeholder),
+                    fieldTag = "notes_field",
                 )
             }
 
@@ -467,44 +533,6 @@ fun ReminderEditScreen(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                        )
-                    }
-                }
-            }
-
-            EditCard {
-                SectionLabel(stringResource(R.string.description_title))
-                val summaryText = descriptionSummary(state.description)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (summaryText.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.description_empty_value),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PillButton(
-                            text = stringResource(R.string.description_add_action),
-                            onClick = { descriptionEditorOpen = true },
-                            modifier = Modifier.testTag("description_add_button"),
-                        )
-                    } else {
-                        Text(
-                            text = summaryText,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("description_preview"),
-                        )
-                        PillButton(
-                            text = stringResource(R.string.description_edit),
-                            onClick = { descriptionEditorOpen = true },
-                            modifier = Modifier.testTag("description_edit_button"),
                         )
                     }
                 }
@@ -756,6 +784,7 @@ fun ReminderEditScreen(
                 viewModel.onDescriptionChange(blocks)
                 descriptionEditorOpen = false
             },
+            voiceViewModel = voiceViewModel,
         )
     }
 
@@ -768,6 +797,7 @@ fun ReminderEditScreen(
             reminderDueAtUtc = state.dueAtUtc,
             topic = state.topics.firstOrNull { it.id in state.topicIds },
             iconStore = iconStore,
+            timeFormat = timeFormat,
             onDismiss = { photoPickerOpen = false },
             onConfirm = { paths, _ ->
                 val previous = state.completionPhotos.toSet()
@@ -804,6 +834,7 @@ fun ReminderEditScreen(
             date = selectedDate,
             initialHour = selectedTime.hour,
             initialMinute = selectedTime.minute,
+            timeFormat = timeFormat,
             onConfirm = { hour, minute ->
                 selectedMinuteOfDay = combineHourMinute(hour, minute)
                 hasUserSelection = true
@@ -1025,14 +1056,13 @@ private fun UrgencyOptionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val spec = UrgencyColors.spec(urgency)
     Text(
         text = stringResource(urgencyLabelRes(urgency)),
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) spec.content else MaterialTheme.colorScheme.onSurface,
+        color = if (selected) UrgencyColors.content(urgency) else MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) spec.container else MaterialTheme.colorScheme.primaryContainer)
+            .background(if (selected) UrgencyColors.container(urgency) else MaterialTheme.colorScheme.primaryContainer)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
@@ -1154,28 +1184,6 @@ private fun SwitchRow(
     }
 }
 
-@Composable
-private fun descriptionSummary(blocks: List<DescriptionBlock>): String {
-    val parts = mutableListOf<String>()
-    val firstText = blocks.firstNotNullOfOrNull { block ->
-        when (block) {
-            is DescriptionBlock.Paragraph -> block.text.takeIf { it.isNotBlank() }
-            is DescriptionBlock.ChecklistItem, is DescriptionBlock.VoiceNote -> null
-        }
-    }
-    if (firstText != null) parts += firstText
-    val voiceNotes = blocks.filterIsInstance<DescriptionBlock.VoiceNote>()
-    if (voiceNotes.isNotEmpty()) {
-        val totalMs = voiceNotes.sumOf { it.durationMs ?: 0L }
-        parts += if (voiceNotes.size == 1) {
-            stringResource(R.string.description_voice_summary_one, formatVoiceDuration(totalMs))
-        } else {
-            stringResource(R.string.description_voice_summary_many, voiceNotes.size, formatVoiceDuration(totalMs))
-        }
-    }
-    return parts.joinToString(" · ")
-}
-
 private const val SUBTASK_MAX_LENGTH = 200
 
 @Composable
@@ -1203,6 +1211,153 @@ private fun pomniFieldTextFieldColors(): TextFieldColors = TextFieldDefaults.col
     errorIndicatorColor = Color.Transparent,
     cursorColor = MaterialTheme.colorScheme.primary,
 )
+
+@Composable
+private fun FieldLabelRow(
+    label: String,
+    hasText: Boolean,
+    onClear: () -> Unit,
+    clearContentDescription: String,
+    clearTag: String,
+    onExpand: (() -> Unit)? = null,
+    expandContentDescription: String? = null,
+    expandTag: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (onExpand != null) {
+            // Значок раскрытия — как у фото: белый/поверхностный круг с иконкой fullscreen.
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onExpand)
+                    .semantics { contentDescription = expandContentDescription ?: "" }
+                    .testTag(expandTag ?: "expand_action"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fullscreen),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        if (hasText) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClear)
+                    .semantics { contentDescription = clearContentDescription }
+                    .testTag(clearTag),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Поле ввода по дизайн-холсту: surfaceField на белой карточке, радиус 16 dp,
+ * покой — контур 1 dp, фокус/ошибка — 2 dp, высота 96–176 dp (до 6 строк, дальше
+ * внутренняя прокрутка), микрофон 48 dp внутри справа внизу.
+ */
+@Composable
+private fun PomniInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    fieldTag: String,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val focusManager = LocalFocusManager.current
+    val shape = RoundedCornerShape(16.dp)
+    val borderColor = when {
+        isError -> MaterialTheme.colorScheme.error
+        focused -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val borderWidth = if (isError || focused) 2.dp else 1.dp
+    val textStyle = TextStyle(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 96.dp, max = 176.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(borderWidth, borderColor, shape),
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 96.dp, max = 176.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
+                .testTag(fieldTag),
+            textStyle = textStyle,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            interactionSource = interactionSource,
+            maxLines = 6,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            decorationBox = { innerTextField ->
+                Box {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+    }
+}
 
 private fun errorRes(error: FormError): Int = when (error) {
     FormError.TEXT_EMPTY -> R.string.text_error_empty

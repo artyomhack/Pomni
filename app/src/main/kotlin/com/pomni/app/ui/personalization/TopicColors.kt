@@ -24,10 +24,10 @@ object TopicColors {
             containerDark = Color(0xFF17332F),
         )
         TopicColorKeys.GREEN -> TopicColorSpec(
-            accentLight = Color(0xFF3C8A52),
-            containerLight = Color(0xFFDDEFDF),
-            accentDark = Color(0xFF8BD39D),
-            containerDark = Color(0xFF1B3323),
+            accentLight = Color(0xFF1E6432),
+            containerLight = Color(0xFFD6ECD6),
+            accentDark = Color(0xFFA9DDB8),
+            containerDark = Color(0xFF1F3A27),
         )
         TopicColorKeys.OLIVE -> TopicColorSpec(
             accentLight = Color(0xFF75803D),
@@ -36,10 +36,10 @@ object TopicColors {
             containerDark = Color(0xFF2B2F1C),
         )
         TopicColorKeys.AMBER -> TopicColorSpec(
-            accentLight = Color(0xFFC28A12),
-            containerLight = Color(0xFFF7EACB),
-            accentDark = Color(0xFFEDC56B),
-            containerDark = Color(0xFF3A2E16),
+            accentLight = Color(0xFF6E5A06),
+            containerLight = Color(0xFFF1E6B8),
+            accentDark = Color(0xFFEBD58F),
+            containerDark = Color(0xFF403512),
         )
         TopicColorKeys.ORANGE -> TopicColorSpec(
             accentLight = Color(0xFFCC6A2E),
@@ -48,10 +48,10 @@ object TopicColors {
             containerDark = Color(0xFF3D2418),
         )
         TopicColorKeys.RED -> TopicColorSpec(
-            accentLight = Color(0xFFCC4B43),
-            containerLight = Color(0xFFF7DBD8),
-            accentDark = Color(0xFFF08E88),
-            containerDark = Color(0xFF3D1D1B),
+            accentLight = Color(0xFF8C1E1E),
+            containerLight = Color(0xFFF4D2D2),
+            accentDark = Color(0xFFF4B8B8),
+            containerDark = Color(0xFF4A2323),
         )
         TopicColorKeys.TAUPE -> TopicColorSpec(
             accentLight = Color(0xFF806756),
@@ -60,10 +60,10 @@ object TopicColors {
             containerDark = Color(0xFF332A25),
         )
         else -> TopicColorSpec(
-            accentLight = Color(0xFF2F6FDE),
-            containerLight = Color(0xFFDDE8FB),
-            accentDark = Color(0xFF9BBCFF),
-            containerDark = Color(0xFF1E2A44),
+            accentLight = Color(0xFF1E4A8C),
+            containerLight = Color(0xFFDCE6F7),
+            accentDark = Color(0xFFA9C6F2),
+            containerDark = Color(0xFF1E3050),
         )
     }
 

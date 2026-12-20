@@ -17,9 +17,9 @@ class Stage2HelpersTest {
     }
 
     @Test
-    fun `urgency colors map to blue yellow red`() {
-        assertEquals(Color(0xFF2F80ED), UrgencyColors.spec(Urgency.NORMAL).accent)
-        assertEquals(Color(0xFFF2C94C), UrgencyColors.spec(Urgency.IMPORTANT).accent)
-        assertEquals(Color(0xFFE5484D), UrgencyColors.spec(Urgency.URGENT).accent)
+    fun `urgency colors map to plan palette`() {
+        assertEquals(Color(0xFF1E4A8C), UrgencyColors.spec(Urgency.NORMAL).content)
+        assertEquals(Color(0xFF7A5408), UrgencyColors.spec(Urgency.IMPORTANT).content)
+        assertEquals(Color(0xFF8C1E1E), UrgencyColors.spec(Urgency.URGENT).content)
     }
 }

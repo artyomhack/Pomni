@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -67,6 +69,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -76,11 +80,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.VoiceNoteRecorder
 import com.pomni.app.data.VoiceNoteStore
 import com.pomni.app.ui.hasRecordAudioPermission
+import com.pomni.app.ui.list.RecordingWaves
+import com.pomni.app.ui.list.VoiceInputUiState
+import com.pomni.app.ui.list.VoiceInputViewModel
 import com.pomni.app.ui.openAppDetailsSettings
 import kotlinx.coroutines.delay
 import java.io.File
@@ -91,10 +99,14 @@ fun DescriptionEditorDialog(
     initialBlocks: List<DescriptionBlock>,
     onDismiss: () -> Unit,
     onSave: (List<DescriptionBlock>) -> Unit,
+    voiceViewModel: VoiceInputViewModel? = null,
 ) {
     val context = LocalContext.current
     val voiceStore = remember { VoiceNoteStore(context) }
     val recorder = remember { VoiceNoteRecorder(context) }
+    val voiceState = voiceViewModel
+        ?.let { vm -> vm.uiState.collectAsStateWithLifecycle().value }
+        ?: VoiceInputUiState()
     var nextId by remember { mutableLongStateOf(1L) }
     var blocks by remember {
         val initial = initialBlocks.ifEmpty { listOf(DescriptionBlock.Paragraph("")) }
@@ -132,6 +144,8 @@ fun DescriptionEditorDialog(
     var deletionTargetId by remember { mutableStateOf<Long?>(null) }
     var deletionSourceId by remember { mutableStateOf<Long?>(null) }
     var deletionTick by remember { mutableIntStateOf(0) }
+    var speechError by remember { mutableStateOf<String?>(null) }
+    val speechRecognizing = voiceState.isRecognizing
 
 
     fun focusTextBlock(id: Long) {
@@ -212,6 +226,51 @@ fun DescriptionEditorDialog(
         return (before ?: after)?.id
     }
 
+    /** Вставляет распознанный голосом текст в активный текстовый блок (или создаёт абзац). */
+    fun appendSpeechText(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val targetId = textTargetId()
+        if (targetId == null) {
+            val newId = nextId++
+            blocks = blocks + EditableBlock(newId, DescriptionBlock.Paragraph(trimmed))
+            textSelections[newId] = TextRange(trimmed.length)
+            activeId = newId
+            pendingFocusId = newId
+            return
+        }
+        val target = blocks.firstOrNull { it.id == targetId } ?: return
+        val currentText = target.block.text
+        val selection = textSelections[targetId]
+        val start = (selection?.min ?: currentText.length).coerceIn(0, currentText.length)
+        val end = (selection?.max ?: currentText.length).coerceIn(0, currentText.length)
+        val insertion = when {
+            currentText.isBlank() -> trimmed
+            start == 0 -> "$trimmed "
+            else -> {
+                val needsSpaceBefore = start > 0 && !currentText[start - 1].isWhitespace()
+                val needsSpaceAfter = end < currentText.length && !currentText[end].isWhitespace()
+                (if (needsSpaceBefore) " " else "") + trimmed + (if (needsSpaceAfter) " " else "")
+            }
+        }
+        val updatedText = currentText.replaceRange(start, end, insertion)
+        blocks = blocks.map {
+            if (it.id != targetId) {
+                it
+            } else {
+                val updated = when (val b = it.block) {
+                    is DescriptionBlock.Paragraph -> b.copy(text = updatedText)
+                    is DescriptionBlock.ChecklistItem -> b.copy(text = updatedText)
+                    is DescriptionBlock.VoiceNote -> b
+                }
+                it.copy(block = updated)
+            }
+        }
+        textSelections[targetId] = TextRange(start + insertion.length)
+        activeId = targetId
+        pendingFocusId = targetId
+    }
+
     fun onEnterFrom(item: EditableBlock) {
         val next = when (item.block) {
             is DescriptionBlock.ChecklistItem -> DescriptionBlock.ChecklistItem("", checked = false)
@@ -272,6 +331,59 @@ fun DescriptionEditorDialog(
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    val speechPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            speechError = null
+            voiceViewModel?.recognize()
+        } else {
+            speechError = context.getString(R.string.speech_error_permission)
+        }
+    }
+
+    val requestSpeechInput: () -> Unit = {
+        val vm = voiceViewModel
+        if (vm != null) {
+            if (vm.uiState.value.isRecognizing) {
+                vm.cancelRecognition()
+            } else {
+                speechError = null
+                if (hasRecordAudioPermission(context)) {
+                    vm.recognize()
+                } else {
+                    speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(voiceState.resultText) {
+        val vm = voiceViewModel ?: return@LaunchedEffect
+        val text = voiceState.resultText ?: return@LaunchedEffect
+        vm.consumeResult()
+        appendSpeechText(text)
+    }
+    LaunchedEffect(voiceState.hasError) {
+        val vm = voiceViewModel ?: return@LaunchedEffect
+        if (voiceState.hasError) {
+            val code = voiceState.errorCode
+            val offline = voiceState.offlinePackagesRequired
+            vm.consumeError()
+            speechError = context.getString(
+                when {
+                    code == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        R.string.speech_error_permission
+                    offline -> R.string.speech_offline_message
+                    else -> R.string.speech_error_generic
+                },
+            )
+        }
+    }
+    DisposableEffect(voiceViewModel) {
+        onDispose { voiceViewModel?.cancelRecognition() }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -482,6 +594,14 @@ fun DescriptionEditorDialog(
                         Text(stringResource(R.string.description_add_checklist))
                     }
                 }
+                speechError?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("description_speech_error"),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -495,7 +615,9 @@ fun DescriptionEditorDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            // Нижний отступ резервирует место под кнопку микрофона в углу:
+                            // текст заканчивается выше неё и не перекрывает иконку.
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 76.dp)
                             .testTag("description_editor_field"),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -738,7 +860,10 @@ fun DescriptionEditorDialog(
                                                             }
                                                         }
                                                     },
-                                                    singleLine = true,
+                                                    // Многострочный перенос внутри абзаца: длинный текст
+                                                    // (в том числе из голоса) переносится по словам,
+                                                    // а Enter по-прежнему создаёт новый блок.
+                                                    singleLine = false,
                                                     textStyle = textStyle,
                                                     cursorBrush = if (deletionSourceId == item.id) {
                                                         SolidColor(Color.Transparent)
@@ -854,6 +979,38 @@ fun DescriptionEditorDialog(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if (voiceViewModel != null) {
+                        val micDescription = stringResource(R.string.mic_content_description)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 10.dp, bottom = 8.dp)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (speechRecognizing) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                )
+                                .clickable(onClick = requestSpeechInput)
+                                .semantics { contentDescription = micDescription }
+                                .testTag("description_voice_input"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (speechRecognizing) {
+                                RecordingWaves(color = MaterialTheme.colorScheme.onError)
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_mic),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         }
                     }

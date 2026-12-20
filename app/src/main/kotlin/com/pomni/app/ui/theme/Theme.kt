@@ -1,98 +1,136 @@
 package com.pomni.app.ui.theme
 
-import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.pomni.app.data.AppTheme
 
-// Every Material 3 role is overridden with the warm Pomni palette: default M3 roles are purple
-// (primaryContainer #EADDFF, secondaryContainer #E8DEF8, surfaceContainerHighest #E6E0E9, ...).
-val PomniLightColorScheme: ColorScheme = lightColorScheme(
-    primary = PomniPrimary,
-    onPrimary = PomniOnPrimary,
-    primaryContainer = Color(0xFFEFECE5),
-    onPrimaryContainer = PomniInk,
-    inversePrimary = PomniOutline,
-    secondary = Color(0xFF5A564F),
-    onSecondary = PomniOnPrimary,
-    secondaryContainer = Color(0xFFEFECE5),
-    onSecondaryContainer = PomniInk,
-    tertiary = Color(0xFF6B665E),
-    onTertiary = PomniOnPrimary,
-    tertiaryContainer = Color(0xFFEFECE5),
-    onTertiaryContainer = PomniInk,
-    background = PomniBackground,
-    onBackground = PomniInk,
-    surface = PomniSurface,
-    onSurface = PomniInk,
-    surfaceVariant = PomniField,
-    onSurfaceVariant = PomniMuted,
-    surfaceTint = PomniPrimary,
-    inverseSurface = PomniInk,
-    inverseOnSurface = Color(0xFFF2EFE9),
-    error = Color(0xFFB3261E),
-    onError = PomniOnPrimary,
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
-    outline = PomniOutline,
-    outlineVariant = Color(0xFFEAE7E0),
-    scrim = Color(0xFF000000),
-    surfaceBright = PomniSurface,
-    surfaceDim = PomniOutline,
-    surfaceContainerLowest = PomniSurface,
-    surfaceContainerLow = Color(0xFFFAF8F4),
-    surfaceContainer = Color(0xFFF2EFE9),
-    surfaceContainerHigh = Color(0xFFEAE7E0),
-    surfaceContainerHighest = PomniBackground,
+private fun pomniLightScheme(
+    background: Color,
+    surface: Color,
+    surfaceField: Color,
+    text: Color,
+    textSecondary: Color,
+    outline: Color,
+    divider: Color,
+    primary: Color,
+    onPrimary: Color,
+    danger: Color,
+): ColorScheme = lightColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = surfaceField,
+    onPrimaryContainer = text,
+    inversePrimary = outline,
+    secondary = textSecondary,
+    onSecondary = surface,
+    secondaryContainer = surfaceField,
+    onSecondaryContainer = text,
+    tertiary = textSecondary,
+    onTertiary = surface,
+    tertiaryContainer = surfaceField,
+    onTertiaryContainer = text,
+    background = background,
+    onBackground = text,
+    surface = surface,
+    onSurface = text,
+    surfaceVariant = surfaceField,
+    onSurfaceVariant = textSecondary,
+    surfaceTint = primary,
+    inverseSurface = text,
+    inverseOnSurface = background,
+    error = danger,
+    onError = Color.White,
+    errorContainer = danger.copy(alpha = 0.16f),
+    onErrorContainer = danger,
+    outline = outline,
+    outlineVariant = divider,
+    scrim = Color.Black,
+    surfaceBright = surface,
+    surfaceDim = surfaceField,
+    surfaceContainerLowest = surface,
+    surfaceContainerLow = surface,
+    surfaceContainer = surfaceField,
+    surfaceContainerHigh = surfaceField,
+    surfaceContainerHighest = surfaceField,
 )
 
-val PomniDarkColorScheme: ColorScheme = darkColorScheme(
+private fun pomniDarkScheme(): ColorScheme = darkColorScheme(
     primary = PomniPrimaryDark,
     onPrimary = PomniOnPrimaryDark,
-    primaryContainer = Color(0xFF35342F),
+    primaryContainer = PomniFieldDark,
     onPrimaryContainer = PomniInkDark,
-    inversePrimary = PomniOnPrimaryDark,
-    secondary = Color(0xFFC9C5BE),
-    onSecondary = PomniOnPrimaryDark,
-    secondaryContainer = Color(0xFF35342F),
+    inversePrimary = PomniOutlineDark,
+    secondary = PomniTextSecondaryDark,
+    onSecondary = PomniSurfaceDark,
+    secondaryContainer = PomniFieldDark,
     onSecondaryContainer = PomniInkDark,
-    tertiary = Color(0xFFC9C5BE),
-    onTertiary = PomniOnPrimaryDark,
-    tertiaryContainer = Color(0xFF35342F),
+    tertiary = PomniTextSecondaryDark,
+    onTertiary = PomniSurfaceDark,
+    tertiaryContainer = PomniFieldDark,
     onTertiaryContainer = PomniInkDark,
     background = PomniBackgroundDark,
     onBackground = PomniInkDark,
     surface = PomniSurfaceDark,
     onSurface = PomniInkDark,
     surfaceVariant = PomniFieldDark,
-    onSurfaceVariant = PomniMutedDark,
+    onSurfaceVariant = PomniTextSecondaryDark,
     surfaceTint = PomniPrimaryDark,
-    inverseSurface = PomniPrimaryDark,
+    inverseSurface = PomniInkDark,
     inverseOnSurface = PomniBackgroundDark,
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
-    errorContainer = Color(0xFF8C1D18),
-    onErrorContainer = Color(0xFFF9DEDC),
+    error = PomniDangerDark,
+    onError = PomniBackgroundDark,
+    errorContainer = Color(0xFF4A2020),
+    onErrorContainer = PomniDangerDark,
     outline = PomniOutlineDark,
-    outlineVariant = Color(0xFF33322F),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF2E2D2A),
-    surfaceDim = Color(0xFF161514),
-    surfaceContainerLowest = Color(0xFF161514),
-    surfaceContainerLow = Color(0xFF1F1E1C),
+    outlineVariant = PomniDividerDark,
+    scrim = Color.Black,
+    surfaceBright = Color(0xFF242A32),
+    surfaceDim = Color(0xFF0C0F12),
+    surfaceContainerLowest = Color(0xFF0C0F12),
+    surfaceContainerLow = PomniBackgroundDark,
     surfaceContainer = PomniSurfaceDark,
     surfaceContainerHigh = PomniFieldDark,
-    surfaceContainerHighest = Color(0xFF34332F),
+    surfaceContainerHighest = Color(0xFF343B45),
 )
+
+val PomniStandardColorScheme: ColorScheme = pomniLightScheme(
+    background = PomniBackground,
+    surface = PomniSurface,
+    surfaceField = PomniField,
+    text = PomniInk,
+    textSecondary = PomniTextSecondary,
+    outline = PomniOutline,
+    divider = PomniDivider,
+    primary = PomniPrimary,
+    onPrimary = PomniOnPrimary,
+    danger = PomniDanger,
+)
+
+val PomniCoolLightColorScheme: ColorScheme = pomniLightScheme(
+    background = PomniCoolLightBackground,
+    surface = PomniCoolLightSurface,
+    surfaceField = PomniCoolLightField,
+    text = PomniCoolLightInk,
+    textSecondary = PomniCoolLightTextSecondary,
+    outline = PomniCoolLightOutline,
+    divider = PomniCoolLightDivider,
+    primary = PomniCoolLightPrimary,
+    onPrimary = PomniCoolLightOnPrimary,
+    danger = PomniCoolLightDanger,
+)
+
+val PomniDarkColorScheme: ColorScheme = pomniDarkScheme()
+
+// Исторический алиас: раньше был только один светлый вариант — стандартный.
+val PomniLightColorScheme: ColorScheme = PomniStandardColorScheme
 
 val PomniShapes: Shapes = Shapes(
     small = RoundedCornerShape(12.dp),
@@ -101,25 +139,26 @@ val PomniShapes: Shapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+/** Тёмная палитра для темы (учитывает системный режим для «Как в системе»). */
+fun AppTheme.isDark(systemDark: Boolean = false): Boolean = when (this) {
+    AppTheme.DARK -> true
+    AppTheme.SYSTEM -> systemDark
+    AppTheme.STANDARD, AppTheme.LIGHT -> false
+}
+
 @Composable
 fun PomniTheme(
-    // Приложение всегда использует светлую палитру Pomni (бежевый фон, белые карточки, тёмный
-    // текст) независимо от системной тёмной темы — прежний стиль приложения.
-    darkTheme: Boolean = false,
-    dynamicColor: Boolean = false,
+    theme: AppTheme = AppTheme.STANDARD,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> PomniDarkColorScheme
-        else -> PomniLightColorScheme
+    val series = when (theme) {
+        AppTheme.STANDARD -> PomniStandardColorScheme
+        AppTheme.LIGHT -> PomniCoolLightColorScheme
+        AppTheme.DARK -> PomniDarkColorScheme
+        AppTheme.SYSTEM -> if (isSystemInDarkTheme()) PomniDarkColorScheme else PomniCoolLightColorScheme
     }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = series,
         typography = PomniTypography,
         shapes = PomniShapes,
         content = content,

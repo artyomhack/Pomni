@@ -1,9 +1,13 @@
 package com.pomni.app.ui.edit
 
+import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.DescriptionCodec
+import com.pomni.app.data.descriptionNotes
 import com.pomni.app.testutil.FakeReminderRepository
 import com.pomni.app.testutil.MainDispatcherRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -87,5 +91,116 @@ class ReminderEditViewModelTranscribedTextTest {
 
         assertEquals("купить хлеб", state().text)
         assertNull(state().textError)
+    }
+
+    @Test
+    fun `transcribed text of exactly 30 characters stays in title without description`() {
+        viewModel.start(null)
+        advance()
+        val text = "a".repeat(30)
+
+        viewModel.onTranscribedText(text)
+        advance()
+
+        assertEquals(text, state().text)
+        assertTrue(state().description.isEmpty())
+    }
+
+    @Test
+    fun `transcribed text over 30 characters truncates title with ellipsis and copies full text to description`() {
+        viewModel.start(null)
+        advance()
+        val voice = "Купить подарок маме на день рождения и открытку"
+
+        viewModel.onTranscribedText(voice)
+        advance()
+
+        val title = state().text
+        assertTrue(title.length <= ReminderEditViewModel.MAX_TEXT_LENGTH)
+        assertTrue(title.endsWith("..."))
+        assertEquals(voice.take(27).trimEnd() + "...", title)
+        assertEquals(listOf<DescriptionBlock>(DescriptionBlock.Paragraph(voice)), state().description)
+        assertNull(state().textError)
+
+        viewModel.save()
+        advance()
+        val call = repository.createCalls.single()
+        assertEquals(title, call.text)
+        assertEquals(voice, DescriptionCodec.decode(call.description).filterIsInstance<DescriptionBlock.Paragraph>().single().text)
+    }
+
+    @Test
+    fun `transcribed overflow keeps existing description blocks and appends full voice text`() {
+        viewModel.start(null)
+        advance()
+        val existing = DescriptionBlock.ChecklistItem("Хлеб", checked = false)
+        viewModel.onDescriptionChange(listOf(existing))
+        val voice = "Позвонить врачу и уточнить время приёма после обеда"
+
+        viewModel.onTranscribedText(voice)
+        advance()
+
+        assertEquals(
+            listOf(existing, DescriptionBlock.Paragraph(voice)),
+            state().description,
+        )
+    }
+
+    @Test
+    fun `transcribed text overflowing combined title puts full voice text into description`() {
+        viewModel.start(null)
+        advance()
+        viewModel.onTextChange("Купить подарок маме")
+        val voice = "после работы"
+
+        viewModel.onTranscribedText(voice)
+        advance()
+
+        assertEquals("Купить подарок маме после...", state().text)
+        assertEquals(listOf<DescriptionBlock>(DescriptionBlock.Paragraph(voice)), state().description)
+    }
+
+    @Test
+    fun `voice overflow text is visible in notes field`() {
+        viewModel.start(null)
+        advance()
+        val voice = "Купить подарок маме на день рождения и открытку"
+
+        viewModel.onTranscribedText(voice)
+        advance()
+
+        assertEquals(voice, descriptionNotes(state().description))
+    }
+
+    @Test
+    fun `notes change replaces paragraphs keeping subtasks and voice notes`() {
+        viewModel.start(null)
+        advance()
+        val subtask = DescriptionBlock.ChecklistItem("Хлеб", checked = true)
+        val voiceNote = DescriptionBlock.VoiceNote("voice_notes/a.m4a", 1200L)
+        viewModel.onDescriptionChange(
+            listOf(subtask, DescriptionBlock.Paragraph("Старая заметка"), voiceNote),
+        )
+
+        viewModel.onNotesChange("  Новая заметка  ")
+        advance()
+
+        assertEquals(
+            listOf(subtask, DescriptionBlock.Paragraph("  Новая заметка  "), voiceNote),
+            state().description,
+        )
+        assertEquals("  Новая заметка  ", descriptionNotes(state().description))
+    }
+
+    @Test
+    fun `notes transcribed text appends to existing notes`() {
+        viewModel.start(null)
+        advance()
+        viewModel.onNotesChange("Позвонить врачу")
+
+        viewModel.onNotesTranscribedText("  уточнить время приёма  ")
+        advance()
+
+        assertEquals("Позвонить врачу уточнить время приёма", descriptionNotes(state().description))
     }
 }

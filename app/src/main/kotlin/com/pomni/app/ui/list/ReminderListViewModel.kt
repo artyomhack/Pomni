@@ -26,14 +26,16 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         combine(
             repository.observeActive(),
             repository.observeCompleted(),
+            repository.observeAllVersions(),
             showCompleted,
             filter,
-        ) { active, completed, show, filterState ->
+        ) { active, completed, versions, show, filterState ->
             ReminderListUiState(
                 active = active,
                 completed = completed,
                 showCompleted = show,
                 filter = filterState,
+                versionsByReminder = versions.groupBy { it.reminderId },
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ReminderListUiState())
 
@@ -123,5 +125,24 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
         viewModelScope.launch {
             repository.updateCompletionComment(id, comment)
         }
+    }
+
+    /** Отменяет отмену: возвращает текущую сохранённую версию как выполнено. */
+    fun restoreLatestVersion(reminderId: Long) {
+        viewModelScope.launch {
+            repository.restoreLatestVersion(reminderId)
+        }
+    }
+
+    fun restoreVersion(versionId: Long) {
+        viewModelScope.launch { repository.restoreVersion(versionId) }
+    }
+
+    fun deleteVersion(versionId: Long) {
+        viewModelScope.launch { repository.deleteVersion(versionId) }
+    }
+
+    fun clearVersionHistory(reminderId: Long) {
+        viewModelScope.launch { repository.clearVersionHistory(reminderId) }
     }
 }

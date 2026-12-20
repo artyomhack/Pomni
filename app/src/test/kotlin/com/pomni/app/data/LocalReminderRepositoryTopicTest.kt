@@ -1,6 +1,7 @@
 package com.pomni.app.data
 
 import com.pomni.app.data.db.Topic
+import com.pomni.app.testutil.FakeCompletionVersionDao
 import com.pomni.app.testutil.FakeReminderDao
 import com.pomni.app.testutil.FakeTopicDao
 import kotlinx.coroutines.runBlocking
@@ -22,7 +23,7 @@ class LocalReminderRepositoryTopicTest {
     @Before
     fun setUp() {
         topicDao = FakeTopicDao()
-        repository = LocalReminderRepository(FakeReminderDao(), topicDao, clock)
+        repository = LocalReminderRepository(FakeReminderDao(), topicDao, FakeCompletionVersionDao(), clock)
     }
 
     @Test

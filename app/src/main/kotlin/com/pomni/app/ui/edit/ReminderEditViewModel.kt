@@ -6,7 +6,9 @@ import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.decodeReminderDescription
+import com.pomni.app.data.descriptionNotes
 import com.pomni.app.data.normalizeCompletionPhotoPaths
+import com.pomni.app.data.setDescriptionNotes
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
@@ -108,7 +110,8 @@ class ReminderEditViewModel(
     }
 
     fun onTextChange(value: String) {
-        _uiState.update { it.copy(text = value) }
+        // Название ограничено 30 символами; лишнее не вводится, счётчик показывает N / 30.
+        _uiState.update { it.copy(text = value.take(MAX_TEXT_LENGTH)) }
     }
 
     fun onDueAtChange(dueAtUtc: Long) {
@@ -182,6 +185,24 @@ class ReminderEditViewModel(
         _uiState.update { it.copy(description = blocks) }
     }
 
+    /** Правка поля «Заметки»: абзацы описания, подзадачи и голосовые остаются на месте. */
+    fun onNotesChange(value: String) {
+        _uiState.update { state ->
+            state.copy(description = setDescriptionNotes(state.description, value))
+        }
+    }
+
+    /** Голосовой ввод в поле «Заметки»: распознанный текст дописывается в конец заметок. */
+    fun onNotesTranscribedText(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { state ->
+            val current = descriptionNotes(state.description)
+            val combined = if (current.isBlank()) trimmed else current.trimEnd() + " " + trimmed
+            state.copy(description = setDescriptionNotes(state.description, combined))
+        }
+    }
+
     fun onCompletionPhotosChange(paths: List<String>) {
         _uiState.update { state ->
             state.copy(
@@ -198,13 +219,38 @@ class ReminderEditViewModel(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
-            val newText = if (state.text.isBlank()) {
+            val combined = if (state.text.isBlank()) {
                 trimmed
             } else {
                 state.text.trimEnd() + " " + trimmed
             }
-            state.copy(text = newText, textError = null)
+            if (combined.length <= MAX_TEXT_LENGTH) {
+                state.copy(text = combined, textError = null)
+            } else {
+                // Полный распознанный текст не теряется: в названии остаётся обрезанная
+                // строка с многоточием, а сам голосовой текст уходит в описание.
+                state.copy(
+                    text = truncateTitle(combined),
+                    description = state.description + DescriptionBlock.Paragraph(trimmed),
+                    textError = null,
+                )
+            }
         }
+    }
+
+    private fun truncateTitle(text: String): String {
+        if (text.length <= MAX_TEXT_LENGTH) return text
+        val suffix = TITLE_TRUNCATION_SUFFIX
+        val prefixLength = (MAX_TEXT_LENGTH - suffix.length).coerceAtLeast(0)
+        val raw = text.take(prefixLength).trimEnd()
+        // Не режем слово посередине: если ровно на границе не пробел, отступаем к последнему пробелу.
+        val boundary = if (raw.length < prefixLength || text.getOrNull(prefixLength)?.isWhitespace() == true) {
+            raw
+        } else {
+            val lastSpace = raw.lastIndexOf(' ')
+            if (lastSpace >= prefixLength / 2) raw.substring(0, lastSpace).trimEnd() else raw
+        }
+        return boundary + suffix
     }
 
     fun save() {
@@ -274,7 +320,7 @@ class ReminderEditViewModel(
                     val normalizedPhotos = normalizeCompletionPhotoPaths(current.completionPhotos)
                         .take(MAX_COMPLETION_PHOTOS)
                     val editingCompleted = loadedReminder?.isCompleted == true
-                    val updated = fresh.copy(
+                    val editedFields = fresh.copy(
                         text = current.text.trim(),
                         dueAtUtc = due,
                         urgency = current.urgency,
@@ -287,45 +333,66 @@ class ReminderEditViewModel(
                         description = DescriptionCodec.encode(current.description),
                         descriptionVoicePath = null,
                         descriptionVoiceDurationMs = null,
-                        isCompleted = if (returningToActive) false else fresh.isCompleted,
-                        completionPhotoPath = if (returningToActive) {
-                            null
-                        } else if (editingCompleted) {
-                            normalizedPhotos.firstOrNull()
-                        } else {
-                            fresh.completionPhotoPath
-                        },
-                        completionPhotoPaths = if (returningToActive) {
-                            emptyList()
-                        } else if (editingCompleted) {
-                            normalizedPhotos
-                        } else {
-                            fresh.completionPhotoPaths
-                        },
-                        completionComment = if (returningToActive) {
-                            null
-                        } else if (editingCompleted) {
-                            current.completionComment.trim().takeIf { it.isNotEmpty() }
-                        } else {
-                            fresh.completionComment
-                        },
-                        // Если у выполненного изменили дату/время в форме — переносим запись
-                        // в календаре на выбранный день; иначе дата выполнения остаётся прежней.
-                        completedAtUtc = if (returningToActive) {
-                            null
-                        } else if (editingCompleted && due != loadedDueAtUtc) {
-                            due
-                        } else {
-                            fresh.completedAtUtc
-                        },
                     )
-                    repository.updateReminder(updated)
-                    loadedReminder = updated
-                    loadedDueAtUtc = updated.dueAtUtc
-                    savedCalendarDateUtc = if (updated.isCompleted) {
-                        updated.completedAtUtc ?: updated.dueAtUtc
+                    if (returningToActive) {
+                        // Возврат в активные не стирает результат: сохраняем отредактированные
+                        // фото и комментарий как текущую версию с прежним днём повтора,
+                        // и только затем снимаем выполнение и применяем новую дату.
+                        val resultKept = editedFields.copy(
+                            dueAtUtc = fresh.dueAtUtc,
+                            isCompleted = true,
+                            completionPhotoPath = normalizedPhotos.firstOrNull(),
+                            completionPhotoPaths = normalizedPhotos,
+                            completionComment = current.completionComment.trim().takeIf { it.isNotEmpty() },
+                            completedAtUtc = fresh.completedAtUtc ?: fresh.dueAtUtc,
+                        )
+                        repository.updateReminder(resultKept)
+                        repository.setCompleted(existingId, false)
+                        val active = editedFields.copy(
+                            isCompleted = false,
+                            completionPhotoPath = null,
+                            completionPhotoPaths = emptyList(),
+                            completionComment = null,
+                            completedAtUtc = null,
+                        )
+                        repository.updateReminder(active)
+                        loadedReminder = active
+                        loadedDueAtUtc = active.dueAtUtc
+                        savedCalendarDateUtc = active.dueAtUtc
                     } else {
-                        updated.dueAtUtc
+                        val updated = editedFields.copy(
+                            isCompleted = fresh.isCompleted,
+                            completionPhotoPath = if (editingCompleted) {
+                                normalizedPhotos.firstOrNull()
+                            } else {
+                                fresh.completionPhotoPath
+                            },
+                            completionPhotoPaths = if (editingCompleted) {
+                                normalizedPhotos
+                            } else {
+                                fresh.completionPhotoPaths
+                            },
+                            completionComment = if (editingCompleted) {
+                                current.completionComment.trim().takeIf { it.isNotEmpty() }
+                            } else {
+                                fresh.completionComment
+                            },
+                            // Если у выполненного изменили дату/время в форме — переносим запись
+                            // в календаре на выбранный день; иначе дата выполнения остаётся прежней.
+                            completedAtUtc = if (editingCompleted && due != loadedDueAtUtc) {
+                                due
+                            } else {
+                                fresh.completedAtUtc
+                            },
+                        )
+                        repository.updateReminder(updated)
+                        loadedReminder = updated
+                        loadedDueAtUtc = updated.dueAtUtc
+                        savedCalendarDateUtc = if (updated.isCompleted) {
+                            updated.completedAtUtc ?: updated.dueAtUtc
+                        } else {
+                            updated.dueAtUtc
+                        }
                     }
                 }
             }
@@ -355,7 +422,8 @@ class ReminderEditViewModel(
     }
 
     companion object {
-        const val MAX_TEXT_LENGTH = 500
+        const val MAX_TEXT_LENGTH = 30
+        const val TITLE_TRUNCATION_SUFFIX = "..."
         const val DEFAULT_NEW_DUE_OFFSET_MS = 60_000L
     }
 }

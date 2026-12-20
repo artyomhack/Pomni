@@ -79,7 +79,7 @@ class NotificationReceiversTest {
             Intent(ACTION_COMPLETE).putExtra(EXTRA_REMINDER_ID, id),
         )
 
-        awaitUntil { isCompleted(id) == true }
+        awaitUntil { isCompleted(id) == true && shadowAlarmManager.scheduledAlarms.isEmpty() }
         assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
         assertTrue(shadowNotificationManager.activeNotifications.isEmpty())
     }

@@ -6,6 +6,7 @@ import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.testutil.FakeReminderRepository
 import com.pomni.app.testutil.MainDispatcherRule
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -95,24 +96,46 @@ class ReminderEditViewModelTest {
     }
 
     @Test
-    fun `save with text longer than 500 characters shows TEXT_TOO_LONG`() {
+    fun `onTextChange caps title at 30 characters`() {
         startNew()
-        viewModel.onTextChange("a".repeat(501))
-        viewModel.onDueAtChange(futureMillis)
+        viewModel.onTextChange("a".repeat(35))
         advance()
 
-        viewModel.save()
-        advance()
-
-        assertEquals(FormError.TEXT_TOO_LONG, state().textError)
-        assertFalse(state().isSaved)
-        assertTrue(repository.createCalls.isEmpty())
+        assertEquals(30, state().text.length)
+        assertEquals("a".repeat(30), state().text)
     }
 
     @Test
-    fun `save with exactly 500 characters is allowed`() {
+    fun `save with loaded title longer than 30 characters shows TEXT_TOO_LONG`() {
+        repository.seed(
+            Reminder(
+                id = 70L,
+                text = "a".repeat(31),
+                dueAtUtc = futureMillis,
+                createdAtUtc = 1L,
+            ),
+        )
+        val editing = ReminderEditViewModel(repository, clock)
+        editing.start(70L)
+        advance()
+
+        editing.save()
+        advance()
+        assertEquals(FormError.TEXT_TOO_LONG, editing.uiState.value.textError)
+        assertFalse(editing.uiState.value.isSaved)
+        assertTrue(repository.updateCalls.isEmpty())
+
+        editing.onTextChange("a".repeat(30))
+        editing.save()
+        advance()
+        assertNull(editing.uiState.value.textError)
+        assertTrue(editing.uiState.value.isSaved)
+    }
+
+    @Test
+    fun `save with exactly 30 characters is allowed`() {
         startNew()
-        val text = "a".repeat(500)
+        val text = "a".repeat(30)
         viewModel.onTextChange(text)
         viewModel.onDueAtChange(futureMillis)
         advance()
@@ -611,7 +634,7 @@ class ReminderEditViewModelTest {
     }
 
     @Test
-    fun `completed reminder with non past date can be returned to active and clears completion`() {
+    fun `completed reminder with non past date can be returned to active and clears completion`() = runBlocking {
         val due = nowMillis + 3_600_000L
         repository.seed(
             Reminder(
@@ -653,6 +676,22 @@ class ReminderEditViewModelTest {
         assertTrue(stored.completionPhotoPaths.isEmpty())
         assertNull(stored.completionComment)
         assertEquals(newDue, stored.dueAtUtc)
+        // Результат не потерян: отредактированные фото и комментарий сохранены версией
+        // с прежним днём выполнения.
+        val versions = repository.getVersions(50L)
+        assertEquals(1, versions.size)
+        assertTrue(versions.single().isCurrent)
+        assertEquals(listOf("photos/a.jpg", "photos/b.jpg"), versions.single().completionPhotoPaths)
+        assertEquals("комментарий", versions.single().completionComment)
+        assertEquals(123_456L, versions.single().completedAtUtc)
+        assertEquals(due, versions.single().dueAtUtc)
+
+        // Возврат версии снова делает напоминание выполненным с тем же результатом.
+        repository.restoreLatestVersion(50L)
+        val restored = repository.currentReminders().single { it.id == 50L }
+        assertTrue(restored.isCompleted)
+        assertEquals(listOf("photos/a.jpg", "photos/b.jpg"), restored.completionPhotoPaths)
+        assertEquals("комментарий", restored.completionComment)
     }
 
     @Test

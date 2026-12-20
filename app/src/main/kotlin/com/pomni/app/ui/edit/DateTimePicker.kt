@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ import androidx.compose.ui.window.Dialog
 import com.pomni.app.R
 import com.pomni.app.ui.calendar.monthGrid
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlin.math.abs
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -189,22 +192,40 @@ fun WheelColumn(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState, snapPosition = SnapPosition.Center)
     val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    // Центральный элемент определяется по фактическому положению элементов,
+    // а не по firstVisibleItemIndex: из-за contentPadding первый видимый элемент
+    // может быть выше центрального и выбор «откатывался» к предыдущему значению.
+    val centeredIndex by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { item ->
+                abs(item.offset + item.size / 2 - viewportCenter)
+            }?.index
+        }
+    }
 
     LaunchedEffect(listState, size) {
-        snapshotFlow { listState.firstVisibleItemIndex }
+        snapshotFlow { centeredIndex }
+            .filterNotNull()
             .distinctUntilChanged()
             .collect { index ->
                 val value = values[index % size]
-                if (value != currentSelected) onSelect(value)
+                if (value != currentSelected) currentOnSelect(value)
             }
     }
     LaunchedEffect(selected, size) {
-        val centerValueIndex = listState.firstVisibleItemIndex % size
+        val centerIndex = centeredIndex ?: return@LaunchedEffect
         val targetIndex = values.indexOf(selected)
-        if (targetIndex >= 0 && centerValueIndex != targetIndex) {
-            val forward = (targetIndex - centerValueIndex + size) % size
+        if (targetIndex >= 0 &&
+            centerIndex % size != targetIndex &&
+            !listState.isScrollInProgress
+        ) {
+            val forward = (targetIndex - centerIndex % size + size) % size
             val delta = if (forward > size / 2) forward - size else forward
-            listState.scrollToItem(listState.firstVisibleItemIndex + delta)
+            listState.scrollToItem(centerIndex + delta)
         }
     }
 

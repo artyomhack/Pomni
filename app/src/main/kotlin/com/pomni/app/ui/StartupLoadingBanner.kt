@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pomni.app.R
-import com.pomni.app.ui.theme.PomniOutline
+import com.pomni.app.ui.theme.PomniSurface
 
 /**
  * Стартовый баннер (адаптация референса banner_loading.png под светлую палитру Pomni):
@@ -54,6 +54,8 @@ fun StartupLoadingBanner(
         animationSpec = tween(durationMillis = 320),
         label = "startup_progress",
     )
+    val decorColor = MaterialTheme.colorScheme.surface
+    val decorAccent = MaterialTheme.colorScheme.outline
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -65,17 +67,17 @@ fun StartupLoadingBanner(
             val h = size.height
             val minSide = minOf(w, h)
             drawCircle(
-                color = Color.White.copy(alpha = 0.32f),
+                color = decorColor.copy(alpha = 0.45f),
                 radius = minSide * 0.62f,
                 center = Offset(w * 0.06f, h * 0.02f),
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.22f),
+                color = decorColor.copy(alpha = 0.3f),
                 radius = minSide * 0.58f,
                 center = Offset(w * 1.03f, h * 0.99f),
             )
             drawCircle(
-                color = PomniOutline.copy(alpha = 0.28f),
+                color = decorAccent.copy(alpha = 0.22f),
                 radius = minSide * 0.34f,
                 center = Offset(w * 0.96f, h * 0.1f),
             )
@@ -95,7 +97,7 @@ fun StartupLoadingBanner(
                     .size(112.dp)
                     .shadow(elevation = 10.dp, shape = iconShape)
                     .clip(iconShape)
-                    .background(MaterialTheme.colorScheme.surface),
+                    .background(PomniSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(

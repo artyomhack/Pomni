@@ -86,6 +86,7 @@ import com.pomni.app.R
 import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.PhotoDecoder
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Topic
 import com.pomni.app.ui.personalization.TopicColors
@@ -367,6 +368,7 @@ fun PhotoSelectionDialog(
     reminderDueAtUtc: Long? = null,
     topic: Topic? = null,
     iconStore: TopicIconStorage? = null,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
 ) {
     val context = LocalContext.current
     var photos by remember { mutableStateOf(initialPhotos.take(maxPhotos)) }
@@ -516,6 +518,7 @@ fun PhotoSelectionDialog(
                                 dueAtUtc = reminderDueAtUtc,
                                 topic = topic,
                                 iconStore = iconStore,
+                                timeFormat = timeFormat,
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                         }
@@ -794,10 +797,10 @@ private fun ReminderSummaryCard(
     dueAtUtc: Long?,
     topic: Topic?,
     iconStore: TopicIconStorage?,
+    timeFormat: TimeFormat,
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")) }
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
     val zoned = dueAtUtc?.let { Instant.ofEpochMilli(it).atZone(zone) }
     val stripe = topic?.let { TopicColors.accent(it.colorKey).copy(alpha = 0.45f) }
         ?: MaterialTheme.colorScheme.primaryContainer
@@ -889,7 +892,7 @@ private fun ReminderSummaryCard(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = zoned.format(timeFormatter),
+                                text = formatClockTime(zoned.hour, zoned.minute, timeFormat),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

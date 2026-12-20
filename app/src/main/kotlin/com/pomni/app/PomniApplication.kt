@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import androidx.room.Room
+import com.pomni.app.data.AppSettings
+import com.pomni.app.data.BackupManager
 import com.pomni.app.data.LocalReminderRepository
 import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.ReminderRepository
@@ -14,6 +16,7 @@ import com.pomni.app.data.db.MIGRATION_2_3
 import com.pomni.app.data.db.MIGRATION_3_4
 import com.pomni.app.data.db.MIGRATION_4_5
 import com.pomni.app.data.db.MIGRATION_5_6
+import com.pomni.app.data.db.MIGRATION_6_7
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
@@ -70,7 +73,9 @@ class AppContainer(application: Application) {
 
     val scheduler: ReminderScheduler = AlarmReminderScheduler(application)
 
-    val notifier: ReminderNotifier = ReminderNotifier(application)
+    val settings: AppSettings = AppSettings(application)
+
+    val notifier: ReminderNotifier = ReminderNotifier(application) { settings.timeFormat.value }
 
     val speechToText: SpeechToText = SpeechRecognizerClient(application)
 
@@ -79,7 +84,13 @@ class AppContainer(application: Application) {
     val topicIconStore: TopicIconStore = TopicIconStore(application)
 
     val localRepository: ReminderRepository =
-        LocalReminderRepository(database.reminderDao(), database.topicDao(), clock)
+        LocalReminderRepository(
+            reminderDao = database.reminderDao(),
+            topicDao = database.topicDao(),
+            versionDao = database.completionVersionDao(),
+            clock = clock,
+            onDeletePhotoFiles = { paths -> paths.forEach(photoStore::delete) },
+        )
 
     /** Репозиторий для UI/приёмников: планирует и отменяет будильники при изменениях. */
     val repository: ReminderRepository = SchedulingReminderRepository(localRepository, scheduler)
@@ -89,6 +100,13 @@ class AppContainer(application: Application) {
 
     val reminderRescheduler: ReminderRescheduler =
         ReminderRescheduler(localRepository, scheduler, clock, zone)
+
+    val backupManager: BackupManager = BackupManager(
+        context = application,
+        database = database,
+        settings = settings,
+        onRestored = { reminderRescheduler.rescheduleAll() },
+    )
 
     private val _startupState = MutableStateFlow(StartupState())
     val startupState: StateFlow<StartupState> = _startupState.asStateFlow()
@@ -146,5 +164,5 @@ class AppContainer(application: Application) {
 /** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
 internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
     Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         .build()

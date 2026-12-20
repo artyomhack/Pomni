@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pomni.app.AppContainer
 import com.pomni.app.R
 import com.pomni.app.speech.OfflineDownloadResult
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconBitmapCache
 import com.pomni.app.ui.archive.ArchiveScreen
 import com.pomni.app.ui.calendar.CalendarScreen
@@ -99,6 +100,8 @@ fun PomniApp(container: AppContainer) {
         return
     }
     val context = LocalContext.current
+    val timeFormat by container.settings.timeFormat.collectAsStateWithLifecycle()
+    val appVersion = remember(context) { appVersionLabel(context) }
     val scope = rememberCoroutineScope()
     var editOpen by rememberSaveable { mutableStateOf(false) }
     var personalizationOpen by rememberSaveable { mutableStateOf(false) }
@@ -152,25 +155,24 @@ fun PomniApp(container: AppContainer) {
     // форме, не должен открывать вторую форму задним числом.
     LaunchedEffect(voiceState.resultText, editOpen) {
         val text = voiceState.resultText
-        if (text != null) {
+        // Пока открыта форма, результат забирает её собственный микрофон (поле названия/заметок).
+        if (text != null && !editOpen) {
             voiceViewModel.consumeResult()
-            if (!editOpen) {
-                pendingVoiceText = text
-                editReminderId = NO_REMINDER_ID
-                editSession += 1
-                editFromCalendar = false
-                editFromArchive = false
-                tab = AppTab.REMINDERS
-                editOpen = true
-            }
+            pendingVoiceText = text
+            editReminderId = NO_REMINDER_ID
+            editSession += 1
+            editFromCalendar = false
+            editFromArchive = false
+            tab = AppTab.REMINDERS
+            editOpen = true
         }
     }
     LaunchedEffect(voiceState.hasError, editOpen) {
-        if (voiceState.hasError) {
+        if (voiceState.hasError && !editOpen) {
             val code = voiceState.errorCode
             val offlinePackagesRequired = voiceState.offlinePackagesRequired
             voiceViewModel.consumeError()
-            if (!editOpen) {
+            run {
                 if (offlinePackagesRequired) {
                     scope.launch {
                         var message = offlineVoiceMessage
@@ -296,6 +298,7 @@ fun PomniApp(container: AppContainer) {
                     notificationsEnabled = notificationsEnabled,
                     microphoneGranted = microphoneGranted,
                     snackbarHostState = snackbarHostState,
+                    timeFormat = timeFormat,
                     bottomBar = bottomNav,
                     onRequestExactAlarmPermission = openExactAlarmSettings,
                     onOpenNotificationSettings = openNotificationSettings,
@@ -334,6 +337,7 @@ fun PomniApp(container: AppContainer) {
                     topics = topics,
                     bottomBar = bottomNav,
                     zone = container.zone,
+                    timeFormat = timeFormat,
                     onPlannedClick = { id ->
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""
@@ -353,6 +357,7 @@ fun PomniApp(container: AppContainer) {
                     topics = topics,
                     bottomBar = bottomNav,
                     zone = container.zone,
+                    timeFormat = timeFormat,
                     onReminderClick = { id ->
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""
@@ -369,6 +374,9 @@ fun PomniApp(container: AppContainer) {
         PersonalizationScreen(
             viewModel = personalizationViewModel,
             iconStore = container.topicIconStore,
+            settings = container.settings,
+            backupManager = container.backupManager,
+            appVersion = appVersion,
             onBack = { personalizationOpen = false },
         )
     } else {
@@ -385,9 +393,11 @@ fun PomniApp(container: AppContainer) {
         key(session) {
             ReminderEditRoute(
                 container = container,
+                voiceViewModel = voiceViewModel,
                 reminderId = reminderId,
                 initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
                 allowPastDates = editFromCalendar || editFromArchive,
+                timeFormat = timeFormat,
                 onDone = { saved, calendarDateUtc ->
                     val wasFromCalendar = editFromCalendar
                     val wasFromArchive = editFromArchive
@@ -510,9 +520,11 @@ private fun areNotificationsEnabled(context: Context): Boolean =
 @Composable
 private fun ReminderEditRoute(
     container: AppContainer,
+    voiceViewModel: VoiceInputViewModel,
     reminderId: Long?,
     initialText: String?,
     allowPastDates: Boolean,
+    timeFormat: TimeFormat,
     onDone: (Boolean, Long?) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
@@ -542,6 +554,8 @@ private fun ReminderEditRoute(
                 viewModel = editViewModel,
                 iconStore = container.topicIconStore,
                 allowPastDates = allowPastDates,
+                timeFormat = timeFormat,
+                voiceViewModel = voiceViewModel,
                 onDone = { saved ->
                     onDone(saved, editViewModel.uiState.value.calendarDateUtc)
                 },

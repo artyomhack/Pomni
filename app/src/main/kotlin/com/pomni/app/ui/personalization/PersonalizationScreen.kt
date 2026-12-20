@@ -1,7 +1,7 @@
 package com.pomni.app.ui.personalization
 
-import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,10 +12,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,12 +27,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,38 +44,82 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomni.app.R
+import com.pomni.app.data.AppSettings
+import com.pomni.app.data.AppTheme
+import com.pomni.app.data.BackupManager
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconKeys
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Topic
 import com.pomni.app.ui.TopicAvatar
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalizationScreen(
     viewModel: PersonalizationViewModel,
     iconStore: TopicIconStorage,
+    settings: AppSettings,
+    backupManager: BackupManager,
+    appVersion: String,
     onBack: () -> Unit,
 ) {
     val topics by viewModel.topics.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
+    val theme by settings.theme.collectAsStateWithLifecycle()
+    val timeFormat by settings.timeFormat.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupStatusIsError by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                backupBusy = true
+                backupStatus = null
+                val result = runCatching { backupManager.exportTo(uri) }
+                backupBusy = false
+                backupStatusIsError = result.isFailure
+                backupStatus = if (result.isSuccess) {
+                    context.getString(R.string.backup_export_success)
+                } else {
+                    context.getString(R.string.backup_error, result.exceptionOrNull()?.message.orEmpty())
+                }
+            }
+        }
+    }
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingRestoreUri = uri
+    }
 
     BackHandler(onBack = onBack)
 
@@ -102,45 +151,287 @@ fun PersonalizationScreen(
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
-            Text(
-                text = stringResource(R.string.topics_section),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-            )
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("topics_list"),
                 contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(topics, key = { it.id }) { topic ->
-                    TopicCard(
-                        topic = topic,
-                        iconStore = iconStore,
-                        onEdit = { viewModel.openEdit(topic) },
-                        onDelete = { viewModel.requestDelete(topic) },
-                    )
+                item(key = "appearance") {
+                    SettingsSection(title = stringResource(R.string.settings_theme_section)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingOptionPill(
+                                label = stringResource(R.string.theme_standard),
+                                selected = theme == AppTheme.STANDARD,
+                                onClick = { settings.setTheme(AppTheme.STANDARD) },
+                                modifier = Modifier.testTag("theme_standard"),
+                            )
+                            SettingOptionPill(
+                                label = stringResource(R.string.theme_light),
+                                selected = theme == AppTheme.LIGHT,
+                                onClick = { settings.setTheme(AppTheme.LIGHT) },
+                                modifier = Modifier.testTag("theme_light"),
+                            )
+                            SettingOptionPill(
+                                label = stringResource(R.string.theme_dark),
+                                selected = theme == AppTheme.DARK,
+                                onClick = { settings.setTheme(AppTheme.DARK) },
+                                modifier = Modifier.testTag("theme_dark"),
+                            )
+                            SettingOptionPill(
+                                label = stringResource(R.string.theme_system),
+                                selected = theme == AppTheme.SYSTEM,
+                                onClick = { settings.setTheme(AppTheme.SYSTEM) },
+                                modifier = Modifier.testTag("theme_system"),
+                            )
+                        }
+                    }
                 }
-                item(key = "add-topic") {
-                    Button(
-                        onClick = viewModel::openCreate,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .testTag("topic_add_button"),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.topic_add), style = MaterialTheme.typography.labelLarge)
+                item(key = "time_format") {
+                    SettingsSection(title = stringResource(R.string.settings_time_format_section)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingOptionPill(
+                                label = stringResource(R.string.time_format_24),
+                                selected = timeFormat == TimeFormat.HOURS_24,
+                                onClick = { settings.setTimeFormat(TimeFormat.HOURS_24) },
+                                modifier = Modifier.testTag("time_format_24"),
+                            )
+                            SettingOptionPill(
+                                label = stringResource(R.string.time_format_12),
+                                selected = timeFormat == TimeFormat.HOURS_12,
+                                onClick = { settings.setTimeFormat(TimeFormat.HOURS_12) },
+                                modifier = Modifier.testTag("time_format_12"),
+                            )
+                        }
+                    }
+                }
+                item(key = "topics") {
+                    SettingsSection(title = stringResource(R.string.topics_section)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            topics.forEachIndexed { index, topic ->
+                                TopicRow(
+                                    topic = topic,
+                                    iconStore = iconStore,
+                                    onEdit = { viewModel.openEdit(topic) },
+                                    onDelete = { viewModel.requestDelete(topic) },
+                                )
+                                if (index < topics.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
+                            }
+                            if (topics.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                            Button(
+                                onClick = viewModel::openCreate,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("topic_add_button"),
+                                shape = RoundedCornerShape(percent = 50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.topic_add), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+                item(key = "backup") {
+                    SettingsSection(title = stringResource(R.string.settings_backup_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_backup_description),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = {
+                                    if (!backupBusy) {
+                                        val name = "pomni-backup-${
+                                            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+                                        }.${BackupManager.FILE_EXTENSION}"
+                                        runCatching { createBackupLauncher.launch(name) }
+                                            .onFailure {
+                                                backupStatusIsError = true
+                                                backupStatus = context.getString(R.string.backup_no_app)
+                                            }
+                                    }
+                                },
+                                enabled = !backupBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("backup_export_button"),
+                                shape = RoundedCornerShape(percent = 50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.backup_export_action), style = MaterialTheme.typography.labelLarge)
+                            }
+                            Button(
+                                onClick = {
+                                    if (!backupBusy) {
+                                        runCatching { openBackupLauncher.launch(arrayOf("*/*")) }
+                                            .onFailure {
+                                                backupStatusIsError = true
+                                                backupStatus = context.getString(R.string.backup_no_app)
+                                            }
+                                    }
+                                },
+                                enabled = !backupBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("backup_restore_button"),
+                                shape = RoundedCornerShape(percent = 50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.backup_restore_action), style = MaterialTheme.typography.labelLarge)
+                            }
+                            if (backupBusy) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Spacer(modifier = Modifier.size(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.backup_in_progress),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            backupStatus?.let { status ->
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (backupStatusIsError) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.testTag("backup_status"),
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "feedback") {
+                    SettingsSection(title = stringResource(R.string.settings_feedback_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_feedback_description),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = {
+                                    if (!sendFeedbackEmail(context, appVersion)) {
+                                        Toast.makeText(
+                                            context,
+                                            R.string.feedback_email_unavailable,
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("feedback_button"),
+                                shape = RoundedCornerShape(percent = 50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.feedback_send_action), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+                item(key = "about") {
+                    SettingsSection(title = stringResource(R.string.settings_about_section)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_version_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_version_value, appVersion),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("app_version"),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (pendingRestoreUri != null) {
+        val restoreUri = pendingRestoreUri
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text(stringResource(R.string.backup_restore_confirm_title)) },
+            text = { Text(stringResource(R.string.backup_restore_confirm_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreUri = null
+                        restoreUri?.let { uri ->
+                            scope.launch {
+                                backupBusy = true
+                                backupStatus = null
+                                val result = runCatching { backupManager.restoreFrom(uri) }
+                                backupBusy = false
+                                backupStatusIsError = result.isFailure
+                                backupStatus = result.fold(
+                                    onSuccess = {
+                                        context.getString(
+                                            R.string.backup_restore_success,
+                                            it.reminders,
+                                            it.topics,
+                                        )
+                                    },
+                                    onFailure = {
+                                        context.getString(R.string.backup_error, it.message.orEmpty())
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("backup_restore_confirm"),
+                ) {
+                    Text(stringResource(R.string.backup_restore_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingRestoreUri = null },
+                    modifier = Modifier.testTag("backup_restore_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     editor?.let { state ->
@@ -182,55 +473,90 @@ fun PersonalizationScreen(
 }
 
 @Composable
-private fun TopicCard(
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun SettingOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
+private fun TopicRow(
     topic: Topic,
     iconStore: TopicIconStorage,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("topic_item_${topic.id}"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        TopicAvatar(
+            iconKey = topic.iconKey,
+            colorKey = topic.colorKey,
+            customIconPath = topic.customIconPath,
+            iconStore = iconStore,
+        )
+        Text(
+            text = topic.name,
+            style = MaterialTheme.typography.titleMedium,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(
+            onClick = onEdit,
+            modifier = Modifier.testTag("topic_edit_${topic.id}"),
         ) {
-            TopicAvatar(
-                iconKey = topic.iconKey,
-                colorKey = topic.colorKey,
-                customIconPath = topic.customIconPath,
-                iconStore = iconStore,
-            )
+            Text(stringResource(R.string.topic_edit))
+        }
+        TextButton(
+            onClick = onDelete,
+            modifier = Modifier.testTag("topic_delete_${topic.id}"),
+        ) {
             Text(
-                text = topic.name,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = stringResource(R.string.topic_delete),
+                color = MaterialTheme.colorScheme.error,
             )
-            TextButton(
-                onClick = onEdit,
-                modifier = Modifier.testTag("topic_edit_${topic.id}"),
-            ) {
-                Text(stringResource(R.string.topic_edit))
-            }
-            TextButton(
-                onClick = onDelete,
-                modifier = Modifier.testTag("topic_delete_${topic.id}"),
-            ) {
-                Text(
-                    text = stringResource(R.string.topic_delete),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
         }
     }
 }

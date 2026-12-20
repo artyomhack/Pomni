@@ -63,4 +63,50 @@ class DescriptionBlocksTest {
         assertEquals(blocks[0], updated[0])
         assertEquals(blocks[3], updated[3])
     }
+
+    @Test
+    fun `descriptionNotes joins paragraphs with newline and ignores other blocks`() {
+        val list = blocks + DescriptionBlock.Paragraph("Второй абзац")
+        assertEquals("Заголовок\nВторой абзац", descriptionNotes(list))
+        assertEquals("", descriptionNotes(blocks.drop(1)))
+    }
+
+    @Test
+    fun `setDescriptionNotes replaces paragraphs keeping subtasks and voice notes`() {
+        val updated = setDescriptionNotes(blocks, "Новый текст заметок")
+        assertEquals(
+            listOf(
+                DescriptionBlock.Paragraph("Новый текст заметок"),
+                blocks[1],
+                blocks[2],
+                blocks[3],
+            ),
+            updated,
+        )
+        assertEquals("Новый текст заметок", descriptionNotes(updated))
+    }
+
+    @Test
+    fun `setDescriptionNotes keeps single paragraph formatting and inserts before other blocks when none`() {
+        val bold = listOf(
+            DescriptionBlock.Paragraph("Старое", bold = true, strike = true),
+            DescriptionBlock.ChecklistItem("Пункт"),
+        )
+        val edited = setDescriptionNotes(bold, "Новое")
+        assertEquals(DescriptionBlock.Paragraph("Новое", bold = true, strike = true), edited.first())
+        assertEquals(bold[1], edited[1])
+
+        val inserted = setDescriptionNotes(listOf(DescriptionBlock.ChecklistItem("Пункт")), "Заметка")
+        assertEquals(
+            listOf(DescriptionBlock.Paragraph("Заметка"), DescriptionBlock.ChecklistItem("Пункт")),
+            inserted,
+        )
+    }
+
+    @Test
+    fun `setDescriptionNotes blank removes paragraphs only`() {
+        val updated = setDescriptionNotes(blocks, "   ")
+        assertEquals(blocks.drop(1), updated)
+        assertEquals(blocks, setDescriptionNotes(blocks, descriptionNotes(blocks)))
+    }
 }

@@ -1,5 +1,7 @@
 package com.pomni.app.ui.description
 
+import android.Manifest
+import android.app.Application
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -17,7 +19,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
+import androidx.test.core.app.ApplicationProvider
 import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.speech.OfflineModelState
+import com.pomni.app.speech.SpeechLanguage
+import com.pomni.app.speech.SpeechToText
+import com.pomni.app.ui.list.VoiceInputViewModel
 import com.pomni.app.ui.theme.PomniTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -482,5 +490,47 @@ class DescriptionEditorDialogTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("description_block_0").assertTextEquals("Привет")
         composeRule.onNodeWithTag("description_block_1").assertIsFocused()
+    }
+
+    @Test
+    fun `voice input button appends recognized text to active notes block`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val speech = object : SpeechToText {
+            override suspend fun recognize(languages: List<SpeechLanguage>): Result<String> =
+                Result.success("  молоко  ")
+
+            override suspend fun ensureOfflineModel(language: SpeechLanguage): OfflineModelState =
+                OfflineModelState.UNSUPPORTED
+        }
+        val voiceViewModel = VoiceInputViewModel(speech)
+        var saved: List<DescriptionBlock> = emptyList()
+        composeRule.setContent {
+            PomniTheme {
+                DescriptionEditorDialog(
+                    initialBlocks = listOf(DescriptionBlock.Paragraph("Купить")),
+                    onDismiss = {},
+                    onSave = { saved = it },
+                    voiceViewModel = voiceViewModel,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_voice_input").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            try {
+                composeRule.onNodeWithTag("description_block_0").assertTextEquals("Купить молоко")
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("Купить молоко")
+        composeRule.onNodeWithTag("description_save").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(DescriptionBlock.Paragraph("Купить молоко")), saved)
     }
 }

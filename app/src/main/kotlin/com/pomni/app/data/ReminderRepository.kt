@@ -1,5 +1,6 @@
 package com.pomni.app.data
 
+import com.pomni.app.data.db.CompletionVersion
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
@@ -45,6 +46,24 @@ interface ReminderRepository {
     suspend fun updateCompletionComment(id: Long, comment: String?)
 
     suspend fun deleteReminder(id: Long)
+
+    /** История результатов выполнения по всем напоминаниям (для чипа «Есть результат» и шторки деталей). */
+    fun observeAllVersions(): Flow<List<CompletionVersion>>
+
+    suspend fun getVersions(reminderId: Long): List<CompletionVersion>
+
+    suspend fun getVersion(versionId: Long): CompletionVersion?
+
+    /** Возвращает версию как текущий результат (сохраняя предыдущий текущий как версию). */
+    suspend fun restoreVersion(versionId: Long): Boolean
+
+    /** Возвращает текущую сохранённую версию (отмена отмены выполнения). */
+    suspend fun restoreLatestVersion(reminderId: Long): Boolean
+
+    suspend fun deleteVersion(versionId: Long): Boolean
+
+    /** Удаляет все версии, кроме текущей; возвращает число удалённых. */
+    suspend fun clearVersionHistory(reminderId: Long): Int
 
     suspend fun getOrCreateTopic(name: String): Long
 

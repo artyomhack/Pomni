@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -92,8 +93,11 @@ import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.PhotoStore
+import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.data.db.CompletionVersion
+import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
@@ -111,6 +115,9 @@ import com.pomni.app.ui.TopicChip
 import com.pomni.app.ui.ZoomablePhotoView
 import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.description.DescriptionContent
+import com.pomni.app.ui.formatClockMain
+import com.pomni.app.ui.formatClockPeriod
+import com.pomni.app.ui.formatClockTime
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
 import com.pomni.app.ui.theme.UrgencyColors
@@ -121,6 +128,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -135,13 +143,20 @@ fun CalendarScreen(
     topics: List<Topic>,
     bottomBar: @Composable () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
     onPlannedClick: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
     val dayFormatter = remember { DateTimeFormatter.BASIC_ISO_DATE }
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
+    val timeFormatter = remember(timeFormat) {
+        if (timeFormat == TimeFormat.HOURS_24) {
+            DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+        } else {
+            DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+        }
+    }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
     val topicById = remember(topics) { topics.associateBy { it.id } }
     var detailReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
@@ -436,6 +451,7 @@ fun CalendarScreen(
                 timeFormatter = timeFormatter,
                 topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                 iconStore = iconStore,
+                timeFormat = timeFormat,
                 onSaveComment = { text -> viewModel.updateCompletionComment(reminderId, text) },
                 onDescriptionChange = { description -> viewModel.updateDescription(reminderId, description) },
                 onEdit = {
@@ -463,6 +479,10 @@ fun CalendarScreen(
                 onSavePhoto = { path ->
                     withContext(Dispatchers.IO) { photoStore.saveToGallery(path) }
                 },
+                versions = state.versionsByReminder[reminderId].orEmpty(),
+                onRestoreVersion = viewModel::restoreVersion,
+                onDeleteVersion = viewModel::deleteVersion,
+                onClearHistory = { viewModel.clearVersionHistory(reminderId) },
                 onDismiss = { detailReminderId = NO_REMINDER_ID },
             )
         }
@@ -488,6 +508,7 @@ fun CalendarScreen(
             reminderDueAtUtc = pickerReminder?.dueAtUtc,
             topic = pickerTopic,
             iconStore = iconStore,
+            timeFormat = timeFormat,
             onDismiss = {
                 photoPickerReminderId = NO_REMINDER_ID
                 photoPickerMarkSubtasks = false
@@ -845,6 +866,7 @@ internal fun CalendarDetailSheet(
     timeFormatter: DateTimeFormatter,
     topics: List<Topic>,
     iconStore: TopicIconStorage,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
     onSaveComment: (String) -> Unit,
     onDescriptionChange: (String?) -> Unit,
     onEdit: () -> Unit,
@@ -852,14 +874,29 @@ internal fun CalendarDetailSheet(
     onComplete: () -> Unit,
     onSavePhoto: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
+    versions: List<CompletionVersion> = emptyList(),
+    onRestoreVersion: (Long) -> Unit = {},
+    onDeleteVersion: (Long) -> Unit = {},
+    onClearHistory: () -> Unit = {},
     nowMillis: Long = System.currentTimeMillis(),
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var viewedVersionId by rememberSaveable(reminder.id) { mutableStateOf<Long?>(null) }
+    var pendingRestoreVersionId by remember { mutableStateOf<Long?>(null) }
+    var pendingDeleteVersionId by remember { mutableStateOf<Long?>(null) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(versions) {
+        if (viewedVersionId != null && versions.none { it.id == viewedVersionId }) {
+            viewedVersionId = null
+        }
+    }
     val photoPaths = reminder.resolvedCompletionPhotoPaths
     val timeMillis = if (isCompleted) completionTime(reminder) else reminder.dueAtUtc
-    val timeText = remember(timeMillis, zone, timeFormatter) {
-        Instant.ofEpochMilli(timeMillis).atZone(zone).format(timeFormatter)
+    val timeZoned = remember(timeMillis, zone) { Instant.ofEpochMilli(timeMillis).atZone(zone) }
+    val timeText = remember(timeMillis, zone, timeFormat) {
+        formatClockMain(timeZoned.hour, timeZoned.minute, timeFormat)
     }
+    val timePeriod = formatClockPeriod(timeZoned.hour, timeFormat)
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("ru")) }
     val dateText = remember(timeMillis, zone, dateFormatter) {
         Instant.ofEpochMilli(timeMillis)
@@ -959,6 +996,18 @@ internal fun CalendarDetailSheet(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                     color = MaterialTheme.colorScheme.background,
                 ) {
+                    val viewedVersion = viewedVersionId?.let { id -> versions.firstOrNull { it.id == id } }
+                    if (viewedVersion != null) {
+                        VersionDetailView(
+                            version = viewedVersion,
+                            photoStore = photoStore,
+                            zone = zone,
+                            timeFormat = timeFormat,
+                            onBack = { viewedVersionId = null },
+                            onRestore = { pendingRestoreVersionId = viewedVersion.id },
+                            onDelete = { pendingDeleteVersionId = viewedVersion.id },
+                        )
+                    } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1041,16 +1090,28 @@ internal fun CalendarDetailSheet(
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = 64.sp,
-                                    lineHeight = 68.sp,
-                                    letterSpacing = (-2).sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.testTag("calendar_detail_time"),
-                            )
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = timeText,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = if (timePeriod != null) 56.sp else 64.sp,
+                                        lineHeight = if (timePeriod != null) 60.sp else 68.sp,
+                                        letterSpacing = (-2).sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("calendar_detail_time"),
+                                )
+                                if (timePeriod != null) {
+                                    Text(
+                                        text = timePeriod,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(start = 6.dp, bottom = 8.dp)
+                                            .testTag("calendar_detail_time_period"),
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1283,6 +1344,19 @@ internal fun CalendarDetailSheet(
                                 }
                             }
                             Spacer(modifier = Modifier.height(16.dp))
+                            VersionHistorySection(
+                                versions = versions,
+                                recurrence = reminder.recurrence,
+                                photoStore = photoStore,
+                                zone = zone,
+                                timeFormat = timeFormat,
+                                today = remember(nowMillis, zone) {
+                                    Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+                                },
+                                onVersionClick = { viewedVersionId = it.id },
+                                onClearClick = { showClearHistoryConfirm = true },
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
                         }
 
                         if (!isCompleted) {
@@ -1292,9 +1366,68 @@ internal fun CalendarDetailSheet(
                             )
                         }
                     }
+                    }
                 }
             }
         }
+    }
+
+    val pendingRestoreVersion = pendingRestoreVersionId?.let { id -> versions.firstOrNull { it.id == id } }
+    if (pendingRestoreVersion != null) {
+        VersionRestoreConfirmDialog(
+            version = pendingRestoreVersion,
+            photoStore = photoStore,
+            zone = zone,
+            timeFormat = timeFormat,
+            onDismiss = { pendingRestoreVersionId = null },
+            onConfirm = {
+                pendingRestoreVersionId = null
+                viewedVersionId = null
+                onRestoreVersion(pendingRestoreVersion.id)
+            },
+        )
+    }
+    val pendingDeleteVersion = pendingDeleteVersionId?.let { id -> versions.firstOrNull { it.id == id } }
+    if (pendingDeleteVersion != null) {
+        VersionDeleteConfirmDialog(
+            onDismiss = { pendingDeleteVersionId = null },
+            onConfirm = {
+                pendingDeleteVersionId = null
+                viewedVersionId = null
+                onDeleteVersion(pendingDeleteVersion.id)
+            },
+        )
+    }
+    if (showClearHistoryConfirm) {
+        val removableCount = run {
+            val current = versions.firstOrNull { it.isCurrent } ?: versions.firstOrNull()
+            versions.count { it.id != current?.id }
+        }
+        val removableLabel = pluralStringResource(R.plurals.versions_count, removableCount, removableCount)
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            title = { Text(stringResource(R.string.version_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.version_clear_confirm_text, removableLabel)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryConfirm = false
+                        onClearHistory()
+                    },
+                    modifier = Modifier.testTag("version_clear_confirm"),
+                ) {
+                    Text(stringResource(R.string.version_clear_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearHistoryConfirm = false },
+                    modifier = Modifier.testTag("version_clear_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     if (showDeleteConfirm) {
@@ -1323,6 +1456,631 @@ internal fun CalendarDetailSheet(
             },
         )
     }
+}
+
+private fun formatVersionDateTime(
+    millis: Long,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    withYear: Boolean,
+): String {
+    val zoned = Instant.ofEpochMilli(millis).atZone(zone)
+    val pattern = if (withYear) "d MMMM yyyy" else "d MMMM"
+    val date = zoned.format(DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag("ru")))
+    return "$date, ${formatClockTime(zoned.hour, zoned.minute, timeFormat)}"
+}
+
+private fun versionNotePreview(version: CompletionVersion): String? =
+    version.completionComment?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+
+@Composable
+private fun VersionHistorySection(
+    versions: List<CompletionVersion>,
+    recurrence: Recurrence,
+    photoStore: PhotoStore,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    today: LocalDate,
+    onVersionClick: (CompletionVersion) -> Unit,
+    onClearClick: () -> Unit,
+) {
+    if (versions.isEmpty()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("version_history_empty"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_clock),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.version_history_empty),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    val isRecurring = recurrence != Recurrence.NONE
+    val subtitle = if (isRecurring) {
+        stringResource(R.string.version_history_sub_recurring)
+    } else {
+        pluralStringResource(R.plurals.versions_count, versions.size, versions.size)
+    }
+    val grouped = remember(versions, isRecurring, zone) {
+        if (!isRecurring) {
+            emptyList()
+        } else {
+            versions.groupBy { version ->
+                Instant.ofEpochMilli(version.dueAtUtc).atZone(zone).toLocalDate()
+            }.entries.sortedByDescending { it.key }
+        }
+    }
+    val currentId = versions.firstOrNull { it.isCurrent }?.id ?: versions.first().id
+    val removableCount = versions.count { it.id != currentId }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("version_history"),
+    ) {
+        Text(
+            text = stringResource(R.string.version_history_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("version_history_subtitle"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        if (isRecurring) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                grouped.forEach { (day, dayVersions) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp)
+                                .testTag("version_group_${DateTimeFormatter.BASIC_ISO_DATE.format(day)}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val dayText = day.format(
+                                DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")),
+                            )
+                            val groupLabel = when (day) {
+                                today -> stringResource(R.string.version_group_today, dayText)
+                                today.minusDays(1) -> stringResource(R.string.version_group_yesterday, dayText)
+                                else -> dayText
+                            }
+                            Text(
+                                text = groupLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.versions_count,
+                                    dayVersions.size,
+                                    dayVersions.size,
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            )
+                        }
+                        dayVersions.forEach { version ->
+                            VersionHistoryCard(
+                                version = version,
+                                isCurrent = version.id == currentId,
+                                photoStore = photoStore,
+                                zone = zone,
+                                timeFormat = timeFormat,
+                                onClick = { onVersionClick(version) },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                versions.forEach { version ->
+                    VersionHistoryCard(
+                        version = version,
+                        isCurrent = version.id == currentId,
+                        photoStore = photoStore,
+                        zone = zone,
+                        timeFormat = timeFormat,
+                        onClick = { onVersionClick(version) },
+                    )
+                }
+            }
+        }
+        if (removableCount > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ClearHistoryRow(onClick = onClearClick)
+        }
+    }
+}
+
+@Composable
+private fun VersionHistoryCard(
+    version: CompletionVersion,
+    isCurrent: Boolean,
+    photoStore: PhotoStore,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val note = versionNotePreview(version)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .then(
+                if (isCurrent) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .testTag("version_card_${version.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        VersionThumbnail(
+            version = version,
+            photoStore = photoStore,
+            size = 56.dp,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = formatVersionDateTime(version.completedAtUtc, zone, timeFormat, withYear = false),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = note ?: stringResource(R.string.version_no_note),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isCurrent) {
+            Text(
+                text = stringResource(R.string.version_current_badge),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("version_current_badge"),
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VersionThumbnail(
+    version: CompletionVersion,
+    photoStore: PhotoStore,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val firstPhoto = version.completionPhotoPaths.firstOrNull()
+    if (firstPhoto != null) {
+        PhotoThumbnailView(
+            photoStore = photoStore,
+            relativePath = firstPhoto,
+            maxSidePx = 256,
+            modifier = Modifier
+                .size(size)
+                .clip(shape),
+        )
+    } else {
+        val empty = version.completionComment.isNullOrBlank()
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(if (empty) R.drawable.ic_clock else R.drawable.ic_edit),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClearHistoryRow(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .testTag("version_clear_history"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_delete),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.version_clear_row_title),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.version_clear_row_subtitle),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun VersionDetailView(
+    version: CompletionVersion,
+    photoStore: PhotoStore,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    onBack: () -> Unit,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val photos = version.completionPhotoPaths
+    val comment = version.completionComment?.takeIf { it.isNotBlank() }
+    val emptyResult = photos.isEmpty() && comment == null
+    val heading = when {
+        emptyResult -> stringResource(R.string.version_view_heading_empty)
+        photos.isEmpty() -> stringResource(R.string.version_view_heading_no_photo)
+        else -> stringResource(R.string.version_view_title)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("version_view"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DetailCircleButton(
+                iconRes = R.drawable.ic_arrow_back,
+                contentDescription = stringResource(R.string.version_back),
+                onClick = onBack,
+                modifier = Modifier.testTag("version_view_back"),
+            )
+            Text(
+                text = heading,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+                    .testTag("version_view_heading"),
+            )
+            Spacer(modifier = Modifier.width(48.dp))
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            if (photos.isNotEmpty()) {
+                val pagerState = rememberPagerState(initialPage = 0) { photos.size }
+                HorizontalPager(
+                    state = pagerState,
+                    pageSpacing = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("version_view_photos"),
+                ) { page ->
+                    ZoomablePhotoView(
+                        photoStore = photoStore,
+                        relativePath = photos[page],
+                        clipShape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.testTag("version_view_photo_$page"),
+                    )
+                }
+                if (photos.size > 1) {
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${photos.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (emptyResult) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 18.dp, vertical = 26.dp)
+                        .testTag("version_view_empty"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_camera),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.version_empty_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.version_empty_subtitle),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .testTag("version_view_no_photo"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_camera),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.version_no_photo_note),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!emptyResult) {
+                DetailSectionCard(title = stringResource(R.string.version_comment_label)) {
+                    Text(
+                        text = comment ?: stringResource(R.string.version_no_note),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (comment == null) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.testTag("version_view_comment"),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                    .testTag("version_view_time"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_clock),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.version_completed_at_label),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = formatVersionDateTime(version.completedAtUtc, zone, timeFormat, withYear = true),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DetailCircleButton(
+                iconRes = R.drawable.ic_delete,
+                contentDescription = stringResource(R.string.version_delete_button),
+                onClick = onDelete,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("version_view_delete"),
+            )
+            Button(
+                onClick = onRestore,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp)
+                    .testTag("version_view_restore"),
+                shape = RoundedCornerShape(percent = 50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.version_restore_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionRestoreConfirmDialog(
+    version: CompletionVersion,
+    photoStore: PhotoStore,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.version_restore_confirm_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.version_restore_confirm_text))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VersionThumbnail(version = version, photoStore = photoStore, size = 44.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formatVersionDateTime(version.completedAtUtc, zone, timeFormat, withYear = false),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = versionNotePreview(version) ?: stringResource(R.string.version_no_note),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("version_restore_confirm"),
+            ) {
+                Text(stringResource(R.string.version_restore_confirm_action))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("version_restore_cancel"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun VersionDeleteConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.version_delete_confirm_title)) },
+        text = { Text(stringResource(R.string.version_delete_confirm_text)) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("version_delete_confirm"),
+            ) {
+                Text(stringResource(R.string.version_delete_button))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("version_delete_cancel"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

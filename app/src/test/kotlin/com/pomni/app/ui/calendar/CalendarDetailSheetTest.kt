@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -513,5 +515,246 @@ class CalendarDetailSheetTest {
         composeRule.onNodeWithTag("calendar_detail_complete").performClick()
         composeRule.waitForIdle()
         assertTrue(completed)
+    }
+
+    private fun completedReminder(id: Long = 9L, recurrence: Recurrence = Recurrence.NONE) = Reminder(
+        id = id,
+        text = "Купить продукты",
+        dueAtUtc = 1_700_000_000_000L,
+        isCompleted = true,
+        recurrence = recurrence,
+        createdAtUtc = 1L,
+        completedAtUtc = 1_700_000_100_000L,
+        completionComment = "Текущая заметка",
+    )
+
+    @Test
+    fun `history lists versions and restores selected version after confirmation`() {
+        var restoredId: Long? = null
+        val photo = createPhoto(9L, 101L)
+        val versions = listOf(
+            com.pomni.app.data.db.CompletionVersion(
+                id = 21L,
+                reminderId = 9L,
+                completedAtUtc = 1_700_000_100_000L,
+                dueAtUtc = 1_700_000_000_000L,
+                completionComment = "Текущая заметка",
+                completionPhotoPaths = listOf(photo),
+                isCurrent = true,
+            ),
+            com.pomni.app.data.db.CompletionVersion(
+                id = 22L,
+                reminderId = 9L,
+                completedAtUtc = 1_699_000_000_000L,
+                dueAtUtc = 1_699_000_000_000L,
+                completionComment = "Старая заметка",
+                isCurrent = false,
+            ),
+        )
+        composeRule.setContent {
+            PomniTheme {
+                CalendarDetailSheet(
+                    reminder = completedReminder(),
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onSaveComment = {},
+                    onDescriptionChange = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onComplete = {},
+                    onSavePhoto = { true },
+                    onDismiss = {},
+                    versions = versions,
+                    onRestoreVersion = { restoredId = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        scrollSheetBy(3000f)
+
+        composeRule.onNodeWithTag("version_history").assertExists()
+        composeRule.onNodeWithTag("version_current_badge", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("2 версии").assertExists()
+
+        composeRule.onNodeWithTag("version_card_22").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_view").assertExists()
+        composeRule.onNodeWithTag("version_view_heading").assertTextEquals("Версия без фото")
+        composeRule.onNodeWithTag("version_view_comment").assertTextEquals("Старая заметка")
+
+        composeRule.onNodeWithTag("version_view_restore").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_restore_confirm").assertExists()
+        composeRule.onNodeWithTag("version_restore_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(22L, restoredId)
+        composeRule.onNodeWithTag("version_view").assertDoesNotExist()
+    }
+
+    @Test
+    fun `version view deletes version after confirmation`() {
+        var deletedId: Long? = null
+        val versions = listOf(
+            com.pomni.app.data.db.CompletionVersion(
+                id = 31L,
+                reminderId = 9L,
+                completedAtUtc = 1_700_000_100_000L,
+                dueAtUtc = 1_700_000_000_000L,
+                isCurrent = true,
+            ),
+        )
+        composeRule.setContent {
+            PomniTheme {
+                CalendarDetailSheet(
+                    reminder = completedReminder(),
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onSaveComment = {},
+                    onDescriptionChange = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onComplete = {},
+                    onSavePhoto = { true },
+                    onDismiss = {},
+                    versions = versions,
+                    onDeleteVersion = { deletedId = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        scrollSheetBy(3000f)
+        composeRule.onNodeWithTag("version_card_31").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_view_empty").assertExists()
+        composeRule.onNodeWithTag("version_view_delete").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_delete_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(31L, deletedId)
+        composeRule.onNodeWithTag("version_view").assertDoesNotExist()
+    }
+
+    @Test
+    fun `clear history asks confirmation and reports action`() {
+        var cleared = false
+        val versions = listOf(
+            com.pomni.app.data.db.CompletionVersion(
+                id = 41L,
+                reminderId = 9L,
+                completedAtUtc = 1_700_000_100_000L,
+                dueAtUtc = 1_700_000_000_000L,
+                isCurrent = true,
+            ),
+            com.pomni.app.data.db.CompletionVersion(
+                id = 42L,
+                reminderId = 9L,
+                completedAtUtc = 1_699_000_000_000L,
+                dueAtUtc = 1_699_000_000_000L,
+                isCurrent = false,
+            ),
+        )
+        composeRule.setContent {
+            PomniTheme {
+                CalendarDetailSheet(
+                    reminder = completedReminder(),
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onSaveComment = {},
+                    onDescriptionChange = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onComplete = {},
+                    onSavePhoto = { true },
+                    onDismiss = {},
+                    versions = versions,
+                    onClearHistory = { cleared = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        scrollSheetBy(3000f)
+        composeRule.onNodeWithTag("version_clear_history").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_clear_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(cleared)
+    }
+
+    @Test
+    fun `empty history shows hint and recurring versions are grouped by day`() {
+        var recurrent by androidx.compose.runtime.mutableStateOf(true)
+        val versions = listOf(
+            com.pomni.app.data.db.CompletionVersion(
+                id = 51L,
+                reminderId = 9L,
+                completedAtUtc = 1_700_000_100_000L,
+                dueAtUtc = 1_700_000_000_000L,
+                isCurrent = true,
+            ),
+            com.pomni.app.data.db.CompletionVersion(
+                id = 52L,
+                reminderId = 9L,
+                completedAtUtc = 1_699_000_000_000L,
+                dueAtUtc = 1_699_000_000_000L,
+                isCurrent = false,
+            ),
+        )
+        composeRule.setContent {
+            PomniTheme {
+                val versionsToShow = if (recurrent) versions else emptyList()
+                CalendarDetailSheet(
+                    reminder = completedReminder(recurrence = Recurrence.DAILY),
+                    isCompleted = true,
+                    photoStore = photoStore,
+                    voiceNoteStore = voiceStore,
+                    zone = zone,
+                    timeFormatter = timeFormatter,
+                    topics = emptyList(),
+                    iconStore = iconStore,
+                    onSaveComment = {},
+                    onDescriptionChange = {},
+                    onEdit = {},
+                    onDelete = {},
+                    onComplete = {},
+                    onSavePhoto = { true },
+                    onDismiss = {},
+                    versions = versionsToShow,
+                    nowMillis = 1_700_000_200_000L,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        scrollSheetBy(3000f)
+        composeRule.onNodeWithText("По дням повторов").assertExists()
+        val day1 = java.time.format.DateTimeFormatter.BASIC_ISO_DATE.format(
+            Instant.ofEpochMilli(1_700_000_000_000L).atZone(zone).toLocalDate(),
+        )
+        val day2 = java.time.format.DateTimeFormatter.BASIC_ISO_DATE.format(
+            Instant.ofEpochMilli(1_699_000_000_000L).atZone(zone).toLocalDate(),
+        )
+        composeRule.onNodeWithTag("version_group_$day1").assertExists()
+        composeRule.onNodeWithTag("version_group_$day2").assertExists()
+
+        recurrent = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version_history_empty").assertExists()
     }
 }

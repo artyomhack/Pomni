@@ -53,6 +53,34 @@ class ListFiltersTest {
     }
 
     @Test
+    fun `completed reminder day filter uses completion day instead of due day`() {
+        val doneNextDay = reminder(
+            1,
+            dueDay = 21,
+            completed = true,
+            completedDay = 20,
+            completedHour = 15,
+        )
+        val activeTomorrow = reminder(2, dueDay = 21)
+
+        assertEquals(
+            listOf(1L),
+            filterReminders(listOf(doneNextDay), ReminderFilterState(selectedDay = LocalDate.of(2026, 12, 20)), zone)
+                .map { it.id },
+        )
+        assertEquals(
+            emptyList<Long>(),
+            filterReminders(listOf(doneNextDay), ReminderFilterState(selectedDay = LocalDate.of(2026, 12, 21)), zone)
+                .map { it.id },
+        )
+        assertEquals(
+            listOf(2L),
+            filterReminders(listOf(doneNextDay, activeTomorrow), ReminderFilterState(selectedDay = LocalDate.of(2026, 12, 21)), zone)
+                .map { it.id },
+        )
+    }
+
+    @Test
     fun `topic filter is OR inside group and AND with urgency`() {
         val items = listOf(
             reminder(1, topicId = 10, urgency = Urgency.NORMAL),

@@ -2,6 +2,7 @@ package com.pomni.app.notifications
 
 import com.pomni.app.data.ReminderRepository
 import com.pomni.app.data.TopicSaveResult
+import com.pomni.app.data.db.CompletionVersion
 import com.pomni.app.data.db.Recurrence
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
@@ -18,6 +19,8 @@ class SchedulingReminderRepository(
     override fun observeCompleted(): Flow<List<Reminder>> = delegate.observeCompleted()
 
     override fun observeTopics(): Flow<List<Topic>> = delegate.observeTopics()
+
+    override fun observeAllVersions(): Flow<List<CompletionVersion>> = delegate.observeAllVersions()
 
     override suspend fun getReminder(id: Long): Reminder? = delegate.getReminder(id)
 
@@ -85,6 +88,40 @@ class SchedulingReminderRepository(
         delegate.deleteReminder(id)
         scheduler.cancel(id)
     }
+
+    override suspend fun getVersions(reminderId: Long): List<CompletionVersion> =
+        delegate.getVersions(reminderId)
+
+    override suspend fun getVersion(versionId: Long): CompletionVersion? = delegate.getVersion(versionId)
+
+    override suspend fun restoreVersion(versionId: Long): Boolean {
+        val version = delegate.getVersion(versionId)
+        val restored = delegate.restoreVersion(versionId)
+        if (restored && version != null) {
+            delegate.getReminder(version.reminderId)?.let(scheduler::schedule)
+        }
+        return restored
+    }
+
+    override suspend fun restoreLatestVersion(reminderId: Long): Boolean {
+        val restored = delegate.restoreLatestVersion(reminderId)
+        if (restored) {
+            delegate.getReminder(reminderId)?.let(scheduler::schedule)
+        }
+        return restored
+    }
+
+    override suspend fun deleteVersion(versionId: Long): Boolean {
+        val version = delegate.getVersion(versionId)
+        val deleted = delegate.deleteVersion(versionId)
+        if (deleted && version != null) {
+            delegate.getReminder(version.reminderId)?.let(scheduler::schedule)
+        }
+        return deleted
+    }
+
+    override suspend fun clearVersionHistory(reminderId: Long): Int =
+        delegate.clearVersionHistory(reminderId)
 
     override suspend fun getOrCreateTopic(name: String): Long = delegate.getOrCreateTopic(name)
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.CompletionVersion
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.data.markAllChecklistItems
@@ -28,6 +29,7 @@ data class CalendarUiState(
     val selectedDay: LocalDate?,
     val completedByDay: Map<LocalDate, List<Reminder>> = emptyMap(),
     val activeByDay: Map<LocalDate, List<Reminder>> = emptyMap(),
+    val versionsByReminder: Map<Long, List<CompletionVersion>> = emptyMap(),
 )
 
 class CalendarViewModel(
@@ -41,15 +43,17 @@ class CalendarViewModel(
     private val selectedDay = MutableStateFlow<LocalDate?>(today)
     private val completedByDay = repository.observeCompleted().map { groupByDay(it, zone) }
     private val activeByDay = repository.observeActive().map { groupActiveByDay(it, zone) }
+    private val versionsByReminder = repository.observeAllVersions().map { list -> list.groupBy { it.reminderId } }
 
     val uiState: StateFlow<CalendarUiState> =
-        combine(month, selectedDay, completedByDay, activeByDay) { month, selectedDay, completed, active ->
+        combine(month, selectedDay, completedByDay, activeByDay, versionsByReminder) { month, selectedDay, completed, active, versions ->
             CalendarUiState(
                 month = month,
                 today = today,
                 selectedDay = selectedDay,
                 completedByDay = completed,
                 activeByDay = active,
+                versionsByReminder = versions,
             )
         }.stateIn(
             viewModelScope,
@@ -145,6 +149,22 @@ class CalendarViewModel(
         viewModelScope.launch {
             repository.deleteReminder(id)
         }
+    }
+
+    fun restoreVersion(versionId: Long) {
+        viewModelScope.launch { repository.restoreVersion(versionId) }
+    }
+
+    fun restoreLatestVersion(reminderId: Long) {
+        viewModelScope.launch { repository.restoreLatestVersion(reminderId) }
+    }
+
+    fun deleteVersion(versionId: Long) {
+        viewModelScope.launch { repository.deleteVersion(versionId) }
+    }
+
+    fun clearVersionHistory(reminderId: Long) {
+        viewModelScope.launch { repository.clearVersionHistory(reminderId) }
     }
 
     /** Курсор при смене месяца не теряется: выбранный день → сегодня → первое число месяца. */

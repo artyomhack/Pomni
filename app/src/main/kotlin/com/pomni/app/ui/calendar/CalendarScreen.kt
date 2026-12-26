@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -892,6 +894,7 @@ internal fun CalendarDetailSheet(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onComplete: () -> Unit,
+    onReschedule: (() -> Unit)? = null,
     onSavePhoto: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
     onReturnToActive: () -> Unit = {},
@@ -1455,6 +1458,7 @@ internal fun CalendarDetailSheet(
                             DetailActionBar(
                                 requirePhoto = reminder.requirePhotoConfirmation,
                                 onComplete = onComplete,
+                                onReschedule = onReschedule,
                             )
                         } else {
                             Row(
@@ -2286,17 +2290,19 @@ private fun DetailMetaItem(
 private fun DetailActionBar(
     requirePhoto: Boolean,
     onComplete: () -> Unit,
+    onReschedule: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Button(
             onClick = onComplete,
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .height(56.dp)
                 .testTag("calendar_detail_complete"),
             shape = RoundedCornerShape(percent = 50),
@@ -2321,6 +2327,33 @@ private fun DetailActionBar(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
             )
+        }
+        if (onReschedule != null) {
+            OutlinedButton(
+                onClick = onReschedule,
+                modifier = Modifier
+                    .height(56.dp)
+                    .testTag("calendar_detail_reschedule"),
+                shape = RoundedCornerShape(percent = 50),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_repeat),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.quick_menu_reschedule),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

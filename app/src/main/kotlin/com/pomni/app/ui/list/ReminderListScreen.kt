@@ -259,11 +259,9 @@ fun ReminderListScreen(
     var undoCancel by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var undoDelete by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var undoToken by remember { mutableIntStateOf(0) }
-    var quickMenuReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var rescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var customRescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var customRescheduleDateEpoch by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
-    var missedActionReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var undoReschedule by remember { mutableStateOf<RescheduleUndo?>(null) }
     val deleteReminderSoft: (Reminder) -> Unit = { reminder ->
         viewModel.softDeleteReminder(reminder.id)
@@ -319,12 +317,6 @@ fun ReminderListScreen(
         if (showAddLongPressHint) {
             delay(8_000)
             onDismissAddLongPressHint()
-        }
-    }
-    LaunchedEffect(showCardLongPressHint) {
-        if (showCardLongPressHint) {
-            delay(8_000)
-            onDismissCardLongPressHint()
         }
     }
     val listState = rememberLazyListState()
@@ -586,7 +578,6 @@ fun ReminderListScreen(
                             today = today,
                             nowMillis = nowMillis,
                             onToggle = { missedExpanded = !missedExpanded },
-                            onOpenActions = { reminder -> missedActionReminderId = reminder.id },
                             onOpen = { reminder -> onReminderClick(reminder.id) },
                             modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.lg),
                         )
@@ -711,15 +702,7 @@ fun ReminderListScreen(
                                         savedResultIds = savedResultIds,
                                         onCompleteClick = onCompleteClick,
                                         onRestoreSaved = { reminder -> viewModel.restoreLatestVersion(reminder.id) },
-                                        onLongClick = { reminder ->
-                                            onDismissCardLongPressHint()
-                                            quickMenuReminderId = reminder.id
-                                        },
                                         onReminderClick = { reminder -> onReminderClick(reminder.id) },
-                                        onRescheduleClick = { reminder -> rescheduleReminderId = reminder.id },
-                                        onEditClick = { reminder -> onEditClick(reminder.id) },
-                                        onDeleteClick = { reminder -> deleteReminderSoft(reminder) },
-                                        onReturnActive = { reminder -> viewModel.setCompleted(reminder.id, false) },
                                     )
                                 }
                                 is TaskTimelineItem.Gap -> item(
@@ -801,39 +784,19 @@ fun ReminderListScreen(
                         .testTag("calendar_outside_dismiss"),
                 )
             }
-            if (showAddLongPressHint || showCardLongPressHint) {
-                Column(
+            if (showAddLongPressHint) {
+                Text(
+                    text = stringResource(R.string.hint_add_long_press),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = PomniSpacing.lg, bottom = 84.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
-                ) {
-                    if (showCardLongPressHint) {
-                        Text(
-                            text = stringResource(R.string.hint_card_long_press),
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.inverseSurface)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("card_long_press_hint"),
-                        )
-                    }
-                    if (showAddLongPressHint) {
-                        Text(
-                            text = stringResource(R.string.hint_add_long_press),
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.inverseSurface)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("add_long_press_hint"),
-                        )
-                    }
-                }
+                        .padding(end = PomniSpacing.lg, bottom = 84.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.inverseSurface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("add_long_press_hint"),
+                )
             }
             val pendingRescheduleUndo = undoReschedule
             if (pendingRescheduleUndo != null) {
@@ -1166,228 +1129,6 @@ fun ReminderListScreen(
         calendarExpanded = false
     }
 
-    val missedActionReminder = missedActionReminderId
-        .takeIf { it != NO_REMINDER_ID }
-        ?.let { id -> state.active.firstOrNull { it.id == id } }
-    if (missedActionReminderId != NO_REMINDER_ID && missedActionReminder != null) {
-        ModalBottomSheet(
-            onDismissRequest = { missedActionReminderId = NO_REMINDER_ID },
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PomniSpacing.lg)
-                    .padding(bottom = PomniSpacing.xl)
-                    .testTag("missed_actions_sheet"),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = PomniSpacing.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                    )
-                }
-                Text(
-                    text = missedActionReminder.text,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = PomniSpacing.sm, vertical = PomniSpacing.xs),
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_repeat,
-                    label = stringResource(R.string.quick_menu_reschedule),
-                    tag = "missed_action_reschedule",
-                    onClick = {
-                        missedActionReminderId = NO_REMINDER_ID
-                        rescheduleReminderId = missedActionReminder.id
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_check,
-                    label = stringResource(R.string.quick_menu_complete),
-                    tag = "missed_action_complete",
-                    onClick = {
-                        missedActionReminderId = NO_REMINDER_ID
-                        onCompleteClick(missedActionReminder)
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_fullscreen,
-                    label = stringResource(R.string.view_open_action),
-                    tag = "missed_action_details",
-                    onClick = {
-                        missedActionReminderId = NO_REMINDER_ID
-                        onReminderClick(missedActionReminder.id)
-                    },
-                )
-            }
-        }
-    }
-
-    val quickReminder = quickMenuReminderId
-        .takeIf { it != NO_REMINDER_ID }
-        ?.let { id ->
-            state.active.firstOrNull { it.id == id }
-                ?: state.completed.firstOrNull { it.id == id }
-        }
-    if (quickMenuReminderId != NO_REMINDER_ID && quickReminder != null) {
-        ModalBottomSheet(
-            onDismissRequest = { quickMenuReminderId = NO_REMINDER_ID },
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PomniSpacing.lg)
-                    .padding(bottom = PomniSpacing.xl)
-                    .testTag("quick_menu"),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = PomniSpacing.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                    )
-                }
-                val quickTopics = quickReminder.resolvedTopicIds.mapNotNull { topicById[it] }
-                val quickPrimaryTopic = quickTopics.firstOrNull()
-                val quickTileContainer = if (quickPrimaryTopic != null) {
-                    TopicColors.container(quickPrimaryTopic.colorKey)
-                } else {
-                    UrgencyColors.container(quickReminder.urgency)
-                }
-                val quickAccent = if (quickPrimaryTopic != null) {
-                    TopicColors.accent(quickPrimaryTopic.colorKey)
-                } else {
-                    UrgencyColors.accent(quickReminder.urgency)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PomniSpacing.xs, vertical = PomniSpacing.xs)
-                        .testTag("quick_menu_header"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(quickTileContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (quickPrimaryTopic != null) {
-                            TopicAvatar(
-                                iconKey = quickPrimaryTopic.iconKey,
-                                colorKey = quickPrimaryTopic.colorKey,
-                                customIconPath = quickPrimaryTopic.customIconPath,
-                                iconStore = iconStore,
-                                size = 34.dp,
-                                showBackground = false,
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_tasks),
-                                contentDescription = null,
-                                tint = quickAccent,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = quickReminder.text,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
-                        ) {
-                            PriorityBars(urgency = quickReminder.urgency)
-                            quickTopics.forEach { topic ->
-                                TimelineTopicChip(topic = topic, muted = false)
-                            }
-                        }
-                    }
-                }
-                if (quickReminder.isCompleted) {
-                    QuickMenuRow(
-                        iconRes = R.drawable.ic_repeat,
-                        label = stringResource(R.string.quick_menu_return_active),
-                        tag = "quick_menu_return_active",
-                        onClick = {
-                            quickMenuReminderId = NO_REMINDER_ID
-                            viewModel.setCompleted(quickReminder.id, false)
-                        },
-                    )
-                } else {
-                    QuickMenuRow(
-                        iconRes = R.drawable.ic_check,
-                        label = stringResource(R.string.quick_menu_complete),
-                        tag = "quick_menu_complete",
-                        onClick = {
-                            quickMenuReminderId = NO_REMINDER_ID
-                            onCompleteClick(quickReminder)
-                        },
-                    )
-                    QuickMenuRow(
-                        iconRes = R.drawable.ic_repeat,
-                        label = stringResource(R.string.quick_menu_reschedule),
-                        tag = "quick_menu_reschedule",
-                        onClick = {
-                            quickMenuReminderId = NO_REMINDER_ID
-                            rescheduleReminderId = quickReminder.id
-                        },
-                    )
-                    QuickMenuRow(
-                        iconRes = R.drawable.ic_edit,
-                        label = stringResource(R.string.quick_menu_edit),
-                        tag = "quick_menu_edit",
-                        onClick = {
-                            quickMenuReminderId = NO_REMINDER_ID
-                            onEditClick(quickReminder.id)
-                        },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = PomniSpacing.xs),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    QuickMenuRow(
-                        iconRes = R.drawable.ic_delete,
-                        label = stringResource(R.string.quick_menu_delete),
-                        tag = "quick_menu_delete",
-                        danger = true,
-                        onClick = {
-                            quickMenuReminderId = NO_REMINDER_ID
-                            deleteReminderSoft(quickReminder)
-                        },
-                    )
-                }
-            }
-        }
-    }
-
     val rescheduleReminder = rescheduleReminderId
         .takeIf { it != NO_REMINDER_ID }
         ?.let { id -> state.active.firstOrNull { it.id == id } }
@@ -1477,12 +1218,10 @@ private fun MissedBlock(
     today: LocalDate,
     nowMillis: Long,
     onToggle: () -> Unit,
-    onOpenActions: (Reminder) -> Unit,
     onOpen: (Reminder) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val toggleDescription = stringResource(R.string.missed_toggle)
-    val actionsDescription = stringResource(R.string.missed_actions_content_description)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1568,20 +1307,6 @@ private fun MissedBlock(
                                 ),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = { onOpenActions(reminder) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics { contentDescription = actionsDescription }
-                                .testTag("missed_actions_${reminder.id}"),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_chevron_right),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -2777,12 +2502,7 @@ private fun TaskTimelineGroupRow(
                     timeText = timeLabel,
                     onCompleteClick = { onCompleteClick(reminder) },
                     onRestoreSaved = { onRestoreSaved(reminder) },
-                    onLongClick = { onLongClick(reminder) },
                     onClick = { onReminderClick(reminder) },
-                    onRescheduleClick = { onRescheduleClick(reminder) },
-                    onEditClick = { onEditClick(reminder) },
-                    onDeleteClick = { onDeleteClick(reminder) },
-                    onReturnActive = { onReturnActive(reminder) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -2941,41 +2661,14 @@ private fun TimelineTaskCard(
         if (!descriptionPreview.isNullOrBlank()) add(descriptionPreview)
     }.joinToString(" · ")
     val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
-    val completeLabel = stringResource(R.string.quick_menu_complete)
-    val rescheduleLabel = stringResource(R.string.quick_menu_reschedule)
-    val editLabel = stringResource(R.string.quick_menu_edit)
-    val deleteLabel = stringResource(R.string.quick_menu_delete)
-    val returnActiveLabel = stringResource(R.string.quick_menu_return_active)
-
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("reminder_item_${reminder.id}")
-            .combinedClickable(
+            .clickable(
                 onClick = onClick,
-                onLongClick = onLongClick,
                 onClickLabel = stringResource(R.string.view_open_action),
-                onLongClickLabel = stringResource(R.string.quick_actions_label),
-            )
-            .semantics {
-                customActions = if (completed) {
-                    listOf(
-                        CustomAccessibilityAction(
-                            label = returnActiveLabel,
-                        ) {
-                            onReturnActive()
-                            true
-                        },
-                    )
-                } else {
-                    listOf(
-                        CustomAccessibilityAction(label = completeLabel) { onCompleteClick(); true },
-                        CustomAccessibilityAction(label = rescheduleLabel) { onRescheduleClick(); true },
-                        CustomAccessibilityAction(label = editLabel) { onEditClick(); true },
-                        CustomAccessibilityAction(label = deleteLabel) { onDeleteClick(); true },
-                    )
-                }
-            },
+            ),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,

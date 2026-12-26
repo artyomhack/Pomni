@@ -1,5 +1,33 @@
 package com.pomni.app.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.pomni.app.ui.edit.PomniDatePickerDialog
+import com.pomni.app.ui.edit.PomniTimePickerSheet
+import com.pomni.app.ui.edit.combineHourMinute
+import com.pomni.app.ui.edit.dueAtMillis
+import com.pomni.app.ui.theme.PomniSpacing
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +62,7 @@ private const val NO_REMINDER_ID = 0L
  * Общий экран просмотра напоминания (только чтение) для главного списка, календаря,
  * блока «Пропущено» и архива. Единственное редактируемое поле — комментарий выполнения.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderViewHost(
     reminderId: Long,
@@ -70,6 +99,11 @@ fun ReminderViewHost(
     var pendingSubtaskReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var markSubtasks by rememberSaveable { mutableStateOf(false) }
+    var showRescheduleSheet by rememberSaveable { mutableStateOf(false) }
+    var rescheduleDateEpoch by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
+    var showRescheduleDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showRescheduleTimePicker by rememberSaveable { mutableStateOf(false) }
+    val today = remember(nowMillis, zone) { Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate() }
 
     val startCompletion: (Reminder, Boolean) -> Unit = { target, mark ->
         markSubtasks = mark
@@ -106,6 +140,11 @@ fun ReminderViewHost(
             } else {
                 startCompletion(reminder, false)
             }
+        },
+        onReschedule = if (!reminder.isCompleted) {
+            { showRescheduleSheet = true }
+        } else {
+            null
         },
         onSavePhoto = { path -> photoStore.saveToGallery(path) },
         onDismiss = onClose,
@@ -191,6 +230,126 @@ fun ReminderViewHost(
                 pendingCommentReminderId = NO_REMINDER_ID
                 viewModel.completeReminder(id, mark, text)
             },
+        )
+    }
+
+    if (showRescheduleSheet && !reminder.isCompleted) {
+        val now = nowMillis
+        val eveningMillis = today.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        val eveningDate = if (eveningMillis > now) today else today.plusDays(1)
+        val evening = eveningDate.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        val tomorrow = today.plusDays(1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        fun applyReschedule(newDue: Long) {
+            viewModel.reschedule(reminder.id, newDue)
+            showRescheduleSheet = false
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showRescheduleSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PomniSpacing.lg)
+                    .padding(bottom = PomniSpacing.xl)
+                    .testTag("view_reschedule_sheet"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.reschedule_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = PomniSpacing.sm, vertical = PomniSpacing.sm),
+                )
+                ViewRescheduleRow(
+                    label = stringResource(R.string.reschedule_in_hour),
+                    tag = "view_reschedule_in_hour",
+                    onClick = { applyReschedule(now + 60L * 60L * 1000L) },
+                )
+                ViewRescheduleRow(
+                    label = stringResource(R.string.reschedule_evening),
+                    tag = "view_reschedule_evening",
+                    onClick = { applyReschedule(evening) },
+                )
+                ViewRescheduleRow(
+                    label = stringResource(R.string.reschedule_tomorrow),
+                    tag = "view_reschedule_tomorrow",
+                    onClick = { applyReschedule(tomorrow) },
+                )
+                ViewRescheduleRow(
+                    label = stringResource(R.string.reschedule_pick_datetime),
+                    tag = "view_reschedule_pick",
+                    onClick = {
+                        showRescheduleSheet = false
+                        showRescheduleDatePicker = true
+                    },
+                )
+            }
+        }
+    }
+
+    if (showRescheduleDatePicker) {
+        val currentDate = reminder.dueAtUtc.takeIf { it > 0 }?.let {
+            Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+        } ?: today
+        PomniDatePickerDialog(
+            initialDate = currentDate,
+            today = today,
+            allowPastDates = false,
+            onSelect = { date ->
+                rescheduleDateEpoch = date.toEpochDay()
+                showRescheduleDatePicker = false
+                showRescheduleTimePicker = true
+            },
+            onDismiss = { showRescheduleDatePicker = false },
+        )
+    }
+
+    if (showRescheduleTimePicker) {
+        val selectedDate = rescheduleDateEpoch
+            .takeIf { it != Long.MIN_VALUE }
+            ?.let { LocalDate.ofEpochDay(it) }
+            ?: today
+        val currentTime = remember(reminder.dueAtUtc, zone) {
+            Instant.ofEpochMilli(reminder.dueAtUtc).atZone(zone).toLocalTime()
+        }
+        PomniTimePickerSheet(
+            date = selectedDate,
+            initialHour = currentTime.hour,
+            initialMinute = currentTime.minute,
+            timeFormat = timeFormat,
+            onConfirm = { hour, minute ->
+                viewModel.reschedule(
+                    reminder.id,
+                    dueAtMillis(selectedDate, LocalTime.of(hour, minute), zone),
+                )
+                rescheduleDateEpoch = Long.MIN_VALUE
+                showRescheduleTimePicker = false
+            },
+            onDismiss = { showRescheduleTimePicker = false },
+        )
+    }
+}
+
+@Composable
+private fun ViewRescheduleRow(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = PomniSpacing.sm)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

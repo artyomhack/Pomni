@@ -199,4 +199,33 @@ class TaskDateStripTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("date_month_day_20261223").assertExists()
     }
+
+    @Test
+    fun `rapid repeated open close toggles keep final state consistent`() {
+        var expanded by mutableStateOf(false)
+        composeRule.setContent {
+            PomniTheme {
+                TaskDateStrip(
+                    today = today,
+                    selectedDay = today,
+                    dayInfo = emptyMap(),
+                    expanded = expanded,
+                    onToggleExpanded = { expanded = !expanded },
+                    onDayClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        repeat(29) {
+            expanded = !expanded
+            composeRule.waitForIdle()
+        }
+        // Нечётное число переключений из false оставляет календарь раскрытым.
+        composeRule.onNodeWithTag("date_month_grid").assertExists()
+        composeRule.waitForIdle()
+        expanded = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_strip_pager").assertExists()
+        composeRule.onNodeWithTag("date_month_grid").assertDoesNotExist()
+    }
 }

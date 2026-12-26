@@ -1,4 +1,8 @@
 package com.pomni.app.ui.list
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.activity.compose.BackHandler
 import com.pomni.app.ui.edit.dueAtMillis
 import com.pomni.app.ui.edit.PomniTimePickerSheet
 import com.pomni.app.ui.edit.PomniDatePickerDialog
@@ -208,6 +212,8 @@ fun ReminderListScreen(
     var permissionCardExpanded by rememberSaveable { mutableStateOf(false) }
     var missedExpanded by rememberSaveable { mutableStateOf(false) }
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
+    var dateStripBottomPx by remember { mutableFloatStateOf(0f) }
+    var rootTopPx by remember { mutableFloatStateOf(0f) }
     var segmentName by rememberSaveable { mutableStateOf(TaskSegment.ALL.name) }
     val segment = remember(segmentName) { TaskSegment.valueOf(segmentName) }
     val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
@@ -474,8 +480,14 @@ fun ReminderListScreen(
             listState.scrollToItem(0)
         }
         // Прокрутка списка вверх (контент уходит вверх) сворачивает раскрытый календарь.
-        LaunchedEffect(listState.firstVisibleItemIndex, calendarExpanded) {
-            if (calendarExpanded && listState.firstVisibleItemIndex > 0) {
+        LaunchedEffect(
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset,
+            calendarExpanded,
+        ) {
+            if (calendarExpanded &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+            ) {
                 calendarExpanded = false
             }
         }
@@ -483,7 +495,8 @@ fun ReminderListScreen(
         Box(
             modifier = Modifier
                 .padding(padding)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .onGloballyPositioned { rootTopPx = it.positionInRoot().y },
         ) {
             LazyColumn(
                 state = listState,
@@ -523,6 +536,9 @@ fun ReminderListScreen(
                         selectedDay = selectedDay,
                         dayInfo = dayInfo,
                         expanded = calendarExpanded,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            dateStripBottomPx = coords.positionInRoot().y + coords.size.height
+                        },
                         onToggleExpanded = { calendarExpanded = !calendarExpanded },
                         onDayClick = { day ->
                             viewModel.selectDay(day)
@@ -752,6 +768,23 @@ fun ReminderListScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
+            }
+            if (calendarExpanded) {
+                val density = LocalDensity.current
+                val topDp = with(density) {
+                    (dateStripBottomPx - rootTopPx).coerceAtLeast(0f).toDp()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topDp)
+                        .pointerInput(calendarExpanded) {
+                            detectTapGestures {
+                                if (calendarExpanded) calendarExpanded = false
+                            }
+                        }
+                        .testTag("calendar_outside_dismiss"),
+                )
             }
             if (showAddLongPressHint || showCardLongPressHint) {
                 Column(
@@ -1093,6 +1126,10 @@ fun ReminderListScreen(
                 },
             )
         }
+    }
+
+    BackHandler(enabled = calendarExpanded) {
+        calendarExpanded = false
     }
 
     val quickReminder = quickMenuReminderId
@@ -1606,6 +1643,7 @@ internal fun TaskDateStrip(
     dayInfo: Map<LocalDate, DayTaskInfo>,
     expanded: Boolean = false,
     onToggleExpanded: () -> Unit = {},
+    modifier: Modifier = Modifier,
     onDayClick: (LocalDate) -> Unit,
 ) {
     val todayWeekStart = remember(today) {
@@ -1633,7 +1671,7 @@ internal fun TaskDateStrip(
         .format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")))
         .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("date_strip")
             // Тянем вниз по полосе дат, чтобы раскрыть календарь. Слушаем Initial-проход,
@@ -1747,9 +1785,9 @@ internal fun TaskDateStrip(
         androidx.compose.animation.AnimatedContent(
             targetState = expanded,
             transitionSpec = {
-                (fadeIn(tween(220)) + expandVertically(tween(260), expandFrom = Alignment.Top)) togetherWith
-                    (fadeOut(tween(160)) + shrinkVertically(tween(220), shrinkTowards = Alignment.Top)) using
-                    SizeTransform(clip = false)
+                (fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Top)) togetherWith
+                    (fadeOut(tween(180)) + shrinkVertically(tween(180), shrinkTowards = Alignment.Top)) using
+                    SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> tween(180) })
             },
             label = "date_calendar_expand",
         ) { animatedExpanded ->

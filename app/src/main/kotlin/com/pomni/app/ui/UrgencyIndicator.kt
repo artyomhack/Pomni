@@ -41,7 +41,7 @@ fun UrgencyLevelBars(
         Urgency.IMPORTANT -> 2
         Urgency.URGENT -> 3
     }
-    val filledColor = UrgencyColors.content(urgency)
+    val filledColor = UrgencyColors.accent(urgency)
     val emptyColor = MaterialTheme.colorScheme.outline
     val levelLabel = stringResource(urgencyLevelDescriptionRes(urgency))
     val description = stringResource(R.string.urgency_level_content_description, levelLabel)

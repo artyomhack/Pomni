@@ -21,9 +21,9 @@ object UrgencyColors {
             content = Color(0xFF5B7180),
         )
         Urgency.IMPORTANT -> UrgencyColorSpec(
-            accent = Color(0xFF846B3F),
-            container = Color(0xFFF1E6CE),
-            content = Color(0xFF846B3F),
+            accent = Color(0xFFB8860B),
+            container = Color(0xFFF7E08A),
+            content = Color(0xFF7A5E00),
         )
         Urgency.URGENT -> UrgencyColorSpec(
             accent = Color(0xFF985B4A),

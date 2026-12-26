@@ -1,6 +1,7 @@
 package com.pomni.app.ui.edit
 
 import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -128,6 +129,15 @@ fun ReminderEditScreen(
     voiceViewModel: VoiceInputViewModel? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showUnsavedDialog by remember { mutableStateOf(false) }
+    val attemptClose: () -> Unit = {
+        if (viewModel.hasUnsavedChanges()) {
+            showUnsavedDialog = true
+        } else {
+            onDone(false)
+        }
+    }
+    BackHandler { attemptClose() }
     val context = LocalContext.current
     val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
     val photoStore = remember(context) { PhotoStore(context) }
@@ -245,7 +255,7 @@ fun ReminderEditScreen(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
-                    onClick = { onDone(false) },
+                    onClick = { attemptClose() },
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
@@ -948,6 +958,44 @@ fun ReminderEditScreen(
                 showTimePicker = false
             },
             onDismiss = { showTimePicker = false },
+        )
+    }
+
+    if (showUnsavedDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedDialog = false },
+            title = { Text(stringResource(R.string.edit_unsaved_title)) },
+            text = { Text(stringResource(R.string.edit_unsaved_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnsavedDialog = false
+                        viewModel.save()
+                    },
+                    modifier = Modifier.testTag("unsaved_save_button"),
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            showUnsavedDialog = false
+                            onDone(false)
+                        },
+                        modifier = Modifier.testTag("unsaved_discard_button"),
+                    ) {
+                        Text(stringResource(R.string.edit_unsaved_discard))
+                    }
+                    TextButton(
+                        onClick = { showUnsavedDialog = false },
+                        modifier = Modifier.testTag("unsaved_cancel_button"),
+                    ) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
         )
     }
 

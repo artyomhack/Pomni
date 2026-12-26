@@ -203,6 +203,7 @@ fun ReminderListScreen(
     onMicrophonePermissionResult: (Boolean) -> Unit = {},
     onAddClick: (LocalDate) -> Unit,
     onReminderClick: (Long) -> Unit,
+    onEditClick: (Long) -> Unit = {},
     onPersonalizationClick: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -584,6 +585,7 @@ fun ReminderListScreen(
                             nowMillis = nowMillis,
                             onToggle = { missedExpanded = !missedExpanded },
                             onOpenActions = { reminder -> missedActionReminderId = reminder.id },
+                            onOpen = { reminder -> onReminderClick(reminder.id) },
                             modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.lg),
                         )
                     }
@@ -711,10 +713,7 @@ fun ReminderListScreen(
                                             onDismissCardLongPressHint()
                                             quickMenuReminderId = reminder.id
                                         },
-                                        // Выполненные не редактируются: тап открывает форму только для активных.
-                                        onReminderClick = { reminder ->
-                                            if (!reminder.isCompleted) onReminderClick(reminder.id)
-                                        },
+                                        onReminderClick = { reminder -> onReminderClick(reminder.id) },
                                     )
                                 }
                                 is TaskTimelineItem.Gap -> item(
@@ -1217,7 +1216,7 @@ fun ReminderListScreen(
                 )
                 QuickMenuRow(
                     iconRes = R.drawable.ic_fullscreen,
-                    label = stringResource(R.string.quick_menu_details),
+                    label = stringResource(R.string.view_open_action),
                     tag = "missed_action_details",
                     onClick = {
                         missedActionReminderId = NO_REMINDER_ID
@@ -1230,7 +1229,10 @@ fun ReminderListScreen(
 
     val quickReminder = quickMenuReminderId
         .takeIf { it != NO_REMINDER_ID }
-        ?.let { id -> state.active.firstOrNull { it.id == id } }
+        ?.let { id ->
+            state.active.firstOrNull { it.id == id }
+                ?: state.completed.firstOrNull { it.id == id }
+        }
     if (quickMenuReminderId != NO_REMINDER_ID && quickReminder != null) {
         ModalBottomSheet(
             onDismissRequest = { quickMenuReminderId = NO_REMINDER_ID },
@@ -1323,52 +1325,59 @@ fun ReminderListScreen(
                         }
                     }
                 }
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_fullscreen,
-                    label = stringResource(R.string.quick_menu_details),
-                    tag = "quick_menu_details",
-                    onClick = {
-                        quickMenuReminderId = NO_REMINDER_ID
-                        onReminderClick(quickReminder.id)
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_check,
-                    label = stringResource(R.string.quick_menu_complete),
-                    tag = "quick_menu_complete",
-                    onClick = {
-                        quickMenuReminderId = NO_REMINDER_ID
-                        onCompleteClick(quickReminder)
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_repeat,
-                    label = stringResource(R.string.quick_menu_reschedule),
-                    tag = "quick_menu_reschedule",
-                    onClick = {
-                        quickMenuReminderId = NO_REMINDER_ID
-                        rescheduleReminderId = quickReminder.id
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_edit,
-                    label = stringResource(R.string.quick_menu_edit),
-                    tag = "quick_menu_edit",
-                    onClick = {
-                        quickMenuReminderId = NO_REMINDER_ID
-                        onReminderClick(quickReminder.id)
-                    },
-                )
-                QuickMenuRow(
-                    iconRes = R.drawable.ic_delete,
-                    label = stringResource(R.string.quick_menu_delete),
-                    tag = "quick_menu_delete",
-                    danger = true,
-                    onClick = {
-                        quickMenuReminderId = NO_REMINDER_ID
-                        deleteReminderSoft(quickReminder)
-                    },
-                )
+                if (quickReminder.isCompleted) {
+                    QuickMenuRow(
+                        iconRes = R.drawable.ic_repeat,
+                        label = stringResource(R.string.quick_menu_return_active),
+                        tag = "quick_menu_return_active",
+                        onClick = {
+                            quickMenuReminderId = NO_REMINDER_ID
+                            viewModel.setCompleted(quickReminder.id, false)
+                        },
+                    )
+                } else {
+                    QuickMenuRow(
+                        iconRes = R.drawable.ic_check,
+                        label = stringResource(R.string.quick_menu_complete),
+                        tag = "quick_menu_complete",
+                        onClick = {
+                            quickMenuReminderId = NO_REMINDER_ID
+                            onCompleteClick(quickReminder)
+                        },
+                    )
+                    QuickMenuRow(
+                        iconRes = R.drawable.ic_repeat,
+                        label = stringResource(R.string.quick_menu_reschedule),
+                        tag = "quick_menu_reschedule",
+                        onClick = {
+                            quickMenuReminderId = NO_REMINDER_ID
+                            rescheduleReminderId = quickReminder.id
+                        },
+                    )
+                    QuickMenuRow(
+                        iconRes = R.drawable.ic_edit,
+                        label = stringResource(R.string.quick_menu_edit),
+                        tag = "quick_menu_edit",
+                        onClick = {
+                            quickMenuReminderId = NO_REMINDER_ID
+                            onEditClick(quickReminder.id)
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = PomniSpacing.xs),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    QuickMenuRow(
+                        iconRes = R.drawable.ic_delete,
+                        label = stringResource(R.string.quick_menu_delete),
+                        tag = "quick_menu_delete",
+                        danger = true,
+                        onClick = {
+                            quickMenuReminderId = NO_REMINDER_ID
+                            deleteReminderSoft(quickReminder)
+                        },
+                    )
+                }
             }
         }
     }
@@ -1463,6 +1472,7 @@ private fun MissedBlock(
     nowMillis: Long,
     onToggle: () -> Unit,
     onOpenActions: (Reminder) -> Unit,
+    onOpen: (Reminder) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val toggleDescription = stringResource(R.string.missed_toggle)
@@ -1524,7 +1534,9 @@ private fun MissedBlock(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenActions(reminder) }
+                        .clickable(
+                            onClickLabel = stringResource(R.string.view_open_action),
+                        ) { onOpen(reminder) }
                         .padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.md)
                         .testTag("missed_item_${reminder.id}"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1618,7 +1630,7 @@ private fun QuickMenuRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -2918,7 +2930,9 @@ private fun TimelineTaskCard(
             .testTag("reminder_item_${reminder.id}")
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = if (!completed) onLongClick else null,
+                onLongClick = onLongClick,
+                onClickLabel = stringResource(R.string.view_open_action),
+                onLongClickLabel = stringResource(R.string.quick_actions_label),
             ),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(

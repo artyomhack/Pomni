@@ -780,4 +780,19 @@ class ReminderEditViewModelTest {
         advance()
         assertEquals("П", state().text)
     }
+
+    @Test
+    fun `hasUnsavedChanges reflects edits relative to opened state`() {
+        viewModel.start(null, initialDueAtUtc = futureMillis)
+        advance()
+        assertFalse(viewModel.hasUnsavedChanges())
+
+        viewModel.onTextChange("Хлеб")
+        advance()
+        assertTrue(viewModel.hasUnsavedChanges())
+
+        viewModel.onTextChange("")
+        advance()
+        assertFalse(viewModel.hasUnsavedChanges())
+    }
 }

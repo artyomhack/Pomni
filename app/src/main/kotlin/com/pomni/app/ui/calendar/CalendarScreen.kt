@@ -406,7 +406,7 @@ fun CalendarScreen(
                                 timeFormatter = timeFormatter,
                                 topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                                 iconStore = iconStore,
-                                onClick = { detailReminderId = reminder.id },
+                                onClick = { onPlannedClick(reminder.id) },
                             )
                         }
                     }
@@ -425,7 +425,7 @@ fun CalendarScreen(
                                 iconStore = iconStore,
                                 photoStore = photoStore,
                                 onSaveComment = { text -> viewModel.updateCompletionComment(reminder.id, text) },
-                                onClick = { detailReminderId = reminder.id },
+                                onClick = { onPlannedClick(reminder.id) },
                             )
                         }
                     }
@@ -972,7 +972,7 @@ internal fun CalendarDetailSheet(
         closing = true
         visible = false
         closeScope.launch {
-            delay(230)
+            delay(200)
             onDismiss()
         }
     }
@@ -992,7 +992,7 @@ internal fun CalendarDetailSheet(
         Box(modifier = Modifier.fillMaxSize()) {
             val scrimAlpha by animateFloatAsState(
                 targetValue = if (visible) 0.42f else 0f,
-                animationSpec = tween(durationMillis = 240),
+                animationSpec = tween(durationMillis = 200),
                 label = "calendar_detail_scrim",
             )
             Box(
@@ -1004,13 +1004,13 @@ internal fun CalendarDetailSheet(
             AnimatedVisibility(
                 visible = visible,
                 enter = slideInVertically(
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     initialOffsetY = { fullHeight -> fullHeight },
-                ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+                ) + fadeIn(animationSpec = tween(durationMillis = 200)),
                 exit = slideOutVertically(
-                    animationSpec = tween(durationMillis = 230, easing = FastOutLinearInEasing),
+                    animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
                     targetOffsetY = { fullHeight -> fullHeight },
-                ) + fadeOut(animationSpec = tween(durationMillis = 180)),
+                ) + fadeOut(animationSpec = tween(durationMillis = 200)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Surface(
@@ -1095,6 +1095,23 @@ internal fun CalendarDetailSheet(
                                 }
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
+                            }
+                            if (!isCompleted) {
+                                DetailCircleButton(
+                                    iconRes = R.drawable.ic_edit,
+                                    contentDescription = stringResource(R.string.calendar_detail_edit),
+                                    onClick = onEdit,
+                                    modifier = Modifier.testTag("calendar_detail_edit"),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                DetailCircleButton(
+                                    iconRes = R.drawable.ic_delete,
+                                    contentDescription = stringResource(R.string.calendar_detail_delete),
+                                    onClick = { showDeleteConfirm = true },
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("calendar_detail_delete"),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
                             IconButton(
                                 onClick = { requestClose() },
@@ -1181,21 +1198,6 @@ internal fun CalendarDetailSheet(
                                             .background(MaterialTheme.colorScheme.primary)
                                             .padding(horizontal = 14.dp, vertical = 9.dp)
                                             .testTag("calendar_detail_relative"),
-                                    )
-                                }
-                                if (!isCompleted) {
-                                    DetailCircleButton(
-                                        iconRes = R.drawable.ic_edit,
-                                        contentDescription = stringResource(R.string.calendar_detail_edit),
-                                        onClick = onEdit,
-                                        modifier = Modifier.testTag("calendar_detail_edit"),
-                                    )
-                                    DetailCircleButton(
-                                        iconRes = R.drawable.ic_delete,
-                                        contentDescription = stringResource(R.string.calendar_detail_delete),
-                                        onClick = { showDeleteConfirm = true },
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.testTag("calendar_detail_delete"),
                                     )
                                 }
                             }
@@ -1309,20 +1311,13 @@ internal fun CalendarDetailSheet(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        val updated = toggleChecklistItem(descBlocks, index, !item.checked)
-                                                        onDescriptionChange(DescriptionCodec.encode(updated))
-                                                    }
                                                     .padding(vertical = 2.dp)
                                                     .testTag("calendar_detail_subtask_$index"),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Checkbox(
                                                     checked = item.checked,
-                                                    onCheckedChange = { checked ->
-                                                        val updated = toggleChecklistItem(descBlocks, index, checked)
-                                                        onDescriptionChange(DescriptionCodec.encode(updated))
-                                                    },
+                                                    onCheckedChange = null,
                                                     modifier = Modifier.testTag("calendar_detail_subtask_checkbox_$index"),
                                                 )
                                                 Text(

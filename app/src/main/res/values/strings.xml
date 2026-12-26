@@ -486,7 +486,7 @@
     <string name="version_undo_action">Вернуть</string>
 
     <string name="hint_add_long_press">Удерживайте +, чтобы надиктовать</string>
-    <string name="hint_card_long_press">Удерживайте карточку для действий</string>
+    <string name="hint_card_long_press">Удерживайте карточку для быстрых действий</string>
     <string name="settings_missed_summary_title">Сводка о пропущенных</string>
     <string name="settings_missed_summary_description">Уведомление «Пропущено задач: N» — не чаще раза в день</string>
     <string name="settings_missed_summary_enabled">Присылать сводку</string>
@@ -528,4 +528,10 @@
     <string name="advance_warning_title">Через %1$s: %2$s</string>
     <string name="advance_reset_default">Как в настройках</string>
     <string name="advance_section_description">Отдельное уведомление до наступления напоминания</string>
+    <string name="view_open_action">Открыть</string>
+    <string name="quick_actions_label">Быстрые действия</string>
+    <string name="quick_menu_return_active">Вернуть в активные</string>
+    <string name="edit_unsaved_title">Сохранить изменения?</string>
+    <string name="edit_unsaved_text">Есть несохранённые изменения</string>
+    <string name="edit_unsaved_discard">Не сохранять</string>
 </resources>

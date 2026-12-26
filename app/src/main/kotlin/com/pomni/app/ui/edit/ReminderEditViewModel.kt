@@ -38,6 +38,45 @@ class ReminderEditViewModel(
     private var loadedReminder: Reminder? = null
     private var loadedDueAtUtc: Long? = null
     private var allowPastDue = false
+    private var initialSnapshot: EditSnapshot? = null
+
+    private data class EditSnapshot(
+        val text: String,
+        val dueAtUtc: Long?,
+        val urgency: Urgency,
+        val recurrence: Recurrence,
+        val repeatDays: Set<DayOfWeek>,
+        val topicIds: Set<Long>,
+        val requirePhotoConfirmation: Boolean,
+        val alarmEnabled: Boolean,
+        val advanceReminderMinutes: List<Int>?,
+        val description: List<DescriptionBlock>,
+        val completionPhotos: List<String>,
+        val completionComment: String,
+        val returnToActive: Boolean,
+    )
+
+    private fun snapshotOf(state: ReminderEditUiState): EditSnapshot = EditSnapshot(
+        text = state.text,
+        dueAtUtc = state.dueAtUtc,
+        urgency = state.urgency,
+        recurrence = state.recurrence,
+        repeatDays = state.repeatDays,
+        topicIds = state.topicIds,
+        requirePhotoConfirmation = state.requirePhotoConfirmation,
+        alarmEnabled = state.alarmEnabled,
+        advanceReminderMinutes = state.advanceReminderMinutes,
+        description = state.description,
+        completionPhotos = state.completionPhotos,
+        completionComment = state.completionComment,
+        returnToActive = state.returnToActive,
+    )
+
+    /** Есть ли в форме несохранённые изменения относительно открытого состояния. */
+    fun hasUnsavedChanges(): Boolean {
+        val initial = initialSnapshot ?: return false
+        return initial != snapshotOf(_uiState.value)
+    }
 
     private fun isReturnToActiveAllowed(dueAtUtc: Long?): Boolean {
         val value = dueAtUtc ?: return false
@@ -64,6 +103,7 @@ class ReminderEditViewModel(
                 topics = _uiState.value.topics,
                 dueAtUtc = initialDueAtUtc ?: (clock.millis() + DEFAULT_NEW_DUE_OFFSET_MS),
             )
+            initialSnapshot = snapshotOf(_uiState.value)
             return
         }
         _uiState.value = ReminderEditUiState(topics = _uiState.value.topics, isLoading = true)
@@ -109,6 +149,7 @@ class ReminderEditViewModel(
                     isLoading = false,
                 )
             }
+            initialSnapshot = snapshotOf(_uiState.value)
         }
     }
 

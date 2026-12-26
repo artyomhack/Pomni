@@ -76,6 +76,7 @@ fun ArchiveScreen(
     zone: ZoneId = ZoneId.systemDefault(),
     timeFormat: TimeFormat = TimeFormat.HOURS_24,
     trashRetentionDays: Int = 30,
+    onReminderClick: (Long) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val deleted by viewModel.deleted.collectAsStateWithLifecycle()
@@ -163,6 +164,7 @@ fun ArchiveScreen(
                     today = today,
                     dayFormatter = dayFormatter,
                     onReturnToActive = { id -> viewModel.setCompleted(id, false) },
+                    onReminderClick = onReminderClick,
                 )
             } else {
                 DeletedArchiveList(
@@ -245,6 +247,7 @@ private fun CompletedArchiveList(
     today: LocalDate,
     dayFormatter: DateTimeFormatter,
     onReturnToActive: (Long) -> Unit,
+    onReminderClick: (Long) -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier
@@ -300,6 +303,7 @@ private fun CompletedArchiveList(
                         topics = reminder.resolvedTopicIds.mapNotNull { topicById[it] },
                         iconStore = iconStore,
                         onReturnToActive = { onReturnToActive(reminder.id) },
+                        onOpen = { onReminderClick(reminder.id) },
                     )
                 }
             }
@@ -313,6 +317,7 @@ private fun CompletedArchiveCard(
     topics: List<Topic>,
     iconStore: TopicIconStorage,
     onReturnToActive: () -> Unit,
+    onOpen: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -320,6 +325,7 @@ private fun CompletedArchiveCard(
             .shadow(1.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClickLabel = stringResource(R.string.view_open_action), onClick = onOpen)
             .padding(14.dp)
             .testTag("archive_completed_card_${reminder.id}"),
         verticalArrangement = Arrangement.spacedBy(PomniSpacing.sm),

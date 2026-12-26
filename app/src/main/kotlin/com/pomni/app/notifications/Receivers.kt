@@ -12,14 +12,22 @@ import kotlinx.coroutines.launch
 
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_ALARM) return
+        val action = intent.action
+        if (action != ACTION_ALARM && action != ACTION_ADVANCE_WARNING) return
         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
         if (reminderId <= 0L) return
         val container = (context.applicationContext as? PomniApplication)?.container ?: return
+        val advanceMinutes = intent.getIntExtra(EXTRA_ADVANCE_MINUTES, -1)
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                container.reminderAlarmHandler.onAlarm(reminderId)
+                if (action == ACTION_ADVANCE_WARNING) {
+                    if (advanceMinutes > 0) {
+                        container.reminderAlarmHandler.onAdvanceWarning(reminderId, advanceMinutes)
+                    }
+                } else {
+                    container.reminderAlarmHandler.onAlarm(reminderId)
+                }
             } finally {
                 pendingResult?.finish()
             }

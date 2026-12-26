@@ -520,4 +520,12 @@
     <string name="urgency_level_high">высокая</string>
     <string name="urgency_level_medium">средняя</string>
     <string name="urgency_level_normal">обычная</string>
+    <string name="advance_title">Предупредить заранее</string>
+    <string name="advance_off">Выключено</string>
+    <string name="advance_summary">За %1$s</string>
+    <string name="advance_interval_minutes">%1$d мин</string>
+    <string name="advance_interval_hours">%1$d ч</string>
+    <string name="advance_warning_title">Через %1$s: %2$s</string>
+    <string name="advance_reset_default">Как в настройках</string>
+    <string name="advance_section_description">Отдельное уведомление до наступления напоминания</string>
 </resources>

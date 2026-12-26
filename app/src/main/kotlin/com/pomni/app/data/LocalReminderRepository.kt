@@ -46,6 +46,7 @@ class LocalReminderRepository(
         description: String?,
         descriptionVoicePath: String?,
         descriptionVoiceDurationMs: Long?,
+        advanceReminderMinutes: List<Int>?,
     ): Long {
         val resolvedTopics = if (topicIds.isNotEmpty()) topicIds.distinct() else listOfNotNull(topicId)
         return reminderDao.insert(
@@ -63,6 +64,7 @@ class LocalReminderRepository(
             descriptionVoicePath = descriptionVoicePath,
             descriptionVoiceDurationMs = descriptionVoiceDurationMs,
             createdAtUtc = clock.millis(),
+            advanceReminderMinutes = advanceReminderMinutes,
         ),
         )
     }

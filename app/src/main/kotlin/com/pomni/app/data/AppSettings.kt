@@ -48,6 +48,9 @@ class AppSettings(context: Context) {
     private val _missedSummaryHour = MutableStateFlow(readMissedSummaryHour())
     val missedSummaryHour: StateFlow<Int> = _missedSummaryHour.asStateFlow()
 
+    private val _defaultAdvanceReminderMinutes = MutableStateFlow(readDefaultAdvanceMinutes())
+    val defaultAdvanceReminderMinutes: StateFlow<List<Int>> = _defaultAdvanceReminderMinutes.asStateFlow()
+
     fun setTheme(theme: AppTheme) {
         prefs.edit().putString(KEY_THEME, theme.storageValue).apply()
         _theme.value = theme
@@ -113,6 +116,23 @@ class AppSettings(context: Context) {
     private fun readMissedSummaryHour(): Int =
         prefs.getInt(KEY_MISSED_SUMMARY_HOUR, DEFAULT_MISSED_SUMMARY_HOUR).coerceIn(0, 23)
 
+    /** Интервалы предупреждений заранее по умолчанию: только допустимые значения. */
+    fun setDefaultAdvanceReminderMinutes(minutes: List<Int>) {
+        val normalized = normalizeAdvanceMinutes(minutes)
+        prefs.edit()
+            .putString(KEY_DEFAULT_ADVANCE_MINUTES, normalized.joinToString(","))
+            .apply()
+        _defaultAdvanceReminderMinutes.value = normalized
+    }
+
+    private fun readDefaultAdvanceMinutes(): List<Int> {
+        val raw = prefs.getString(KEY_DEFAULT_ADVANCE_MINUTES, null)
+            ?: return DEFAULT_ADVANCE_MINUTES
+        return normalizeAdvanceMinutes(
+            raw.split(",").mapNotNull { it.trim().toIntOrNull() },
+        )
+    }
+
     private fun readTheme(): AppTheme {
         val stored = prefs.getString(KEY_THEME, null)
         // Старое значение "light" до появления трёх тем означало стандартную бежевую.
@@ -123,6 +143,9 @@ class AppSettings(context: Context) {
     private fun readTimeFormat(): TimeFormat =
         TimeFormat.entries.firstOrNull { it.storageValue == prefs.getString(KEY_TIME_FORMAT, null) }
             ?: TimeFormat.HOURS_24
+
+    private fun normalizeAdvanceMinutes(minutes: List<Int>): List<Int> =
+        minutes.filter { it in ADVANCE_REMINDER_OPTIONS }.distinct().sorted()
 
     companion object {
         const val PREFS_NAME = "pomni_prefs"
@@ -136,6 +159,9 @@ class AppSettings(context: Context) {
         const val MAX_TRASH_RETENTION_DAYS = 90
         const val KEY_ADD_HINT_SHOWN = "add_long_press_hint_shown"
         const val KEY_CARD_HINT_SHOWN = "card_long_press_hint_shown"
+        const val KEY_DEFAULT_ADVANCE_MINUTES = "default_advance_reminder_minutes"
+        val ADVANCE_REMINDER_OPTIONS = listOf(15, 30, 45, 60, 180)
+        val DEFAULT_ADVANCE_MINUTES = listOf(15)
         const val KEY_MISSED_SUMMARY_ENABLED = "missed_summary_enabled"
         const val KEY_MISSED_SUMMARY_INTERVAL = "missed_summary_interval_days"
         const val KEY_MISSED_SUMMARY_HOUR = "missed_summary_hour"

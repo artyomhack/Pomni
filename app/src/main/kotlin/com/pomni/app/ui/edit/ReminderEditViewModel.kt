@@ -3,6 +3,7 @@ package com.pomni.app.ui.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionBlock
+import com.pomni.app.data.AppSettings
 import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.MAX_COMPLETION_PHOTOS
 import com.pomni.app.data.decodeReminderDescription
@@ -85,6 +86,7 @@ class ReminderEditViewModel(
                     topicIds = reminder.resolvedTopicIds.toSet(),
                     requirePhotoConfirmation = reminder.requirePhotoConfirmation,
                     alarmEnabled = reminder.alarmEnabled,
+                    advanceReminderMinutes = reminder.advanceReminderMinutes,
                     description = decodeReminderDescription(reminder),
                     isCompleted = reminder.isCompleted,
                     completionPhotos = reminder.resolvedCompletionPhotoPaths,
@@ -184,6 +186,19 @@ class ReminderEditViewModel(
 
     fun onAlarmChange(checked: Boolean) {
         _uiState.update { it.copy(alarmEnabled = checked) }
+    }
+
+    fun onAdvanceReminderMinutesChange(minutes: List<Int>) {
+        val normalized = minutes
+            .filter { it in AppSettings.ADVANCE_REMINDER_OPTIONS }
+            .distinct()
+            .sorted()
+        _uiState.update { it.copy(advanceReminderMinutes = normalized) }
+    }
+
+    /** Возвращает наследование интервалов из настроек. */
+    fun onAdvanceReminderMinutesReset() {
+        _uiState.update { it.copy(advanceReminderMinutes = null) }
     }
 
     fun onDescriptionChange(blocks: List<DescriptionBlock>) {
@@ -323,6 +338,7 @@ class ReminderEditViewModel(
                     description = DescriptionCodec.encode(current.description),
                     descriptionVoicePath = null,
                     descriptionVoiceDurationMs = null,
+                    advanceReminderMinutes = current.advanceReminderMinutes,
                 )
             } else {
                 // Перечитываем напоминание: статус/фото могли измениться вне формы (например, из уведомления).
@@ -341,6 +357,7 @@ class ReminderEditViewModel(
                         repeatDays = repeatDaysOverride,
                         requirePhotoConfirmation = current.requirePhotoConfirmation,
                         alarmEnabled = current.alarmEnabled,
+                        advanceReminderMinutes = current.advanceReminderMinutes,
                         description = DescriptionCodec.encode(current.description),
                         descriptionVoicePath = null,
                         descriptionVoiceDurationMs = null,

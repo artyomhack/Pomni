@@ -32,6 +32,7 @@ interface ReminderRepository {
         description: String? = null,
         descriptionVoicePath: String? = null,
         descriptionVoiceDurationMs: Long? = null,
+        advanceReminderMinutes: List<Int>? = null,
     ): Long
 
     suspend fun updateReminder(reminder: Reminder)

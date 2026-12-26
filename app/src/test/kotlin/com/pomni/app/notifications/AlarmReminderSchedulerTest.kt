@@ -34,12 +34,14 @@ class AlarmReminderSchedulerTest {
         id: Long = 1L,
         dueAtUtc: Long = 1_700_000_000_000L,
         isCompleted: Boolean = false,
+        advanceMinutes: List<Int>? = null,
     ): Reminder = Reminder(
         id = id,
         text = "X",
         dueAtUtc = dueAtUtc,
         isCompleted = isCompleted,
         createdAtUtc = 1L,
+        advanceReminderMinutes = advanceMinutes,
     )
 
     @Test
@@ -110,5 +112,67 @@ class AlarmReminderSchedulerTest {
             5L,
             shadowOf(remaining.operation).savedIntent.getLongExtra(EXTRA_REMINDER_ID, -1L),
         )
+    }
+
+    @Test
+    fun `advance warnings are scheduled separately before due time`() {
+        val warningScheduler = AlarmReminderScheduler(
+            context = ApplicationProvider.getApplicationContext(),
+            advanceMinutesProvider = { it.advanceReminderMinutes ?: emptyList() },
+            nowProvider = { 1_000L },
+        )
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+
+        warningScheduler.schedule(
+            reminder(id = 8L, dueAtUtc = 2_000_000L, advanceMinutes = listOf(15, 30)),
+        )
+
+        val alarms = shadowAlarmManager.scheduledAlarms
+        assertEquals(3, alarms.size)
+        val intents = alarms.map { shadowOf(it.operation).savedIntent }
+        val main = intents.single { it.action == ACTION_ALARM }
+        assertEquals(2_000_000L, alarms[intents.indexOf(main)].triggerAtTime)
+        val warning15 = intents.single {
+            it.action == ACTION_ADVANCE_WARNING && it.getIntExtra(EXTRA_ADVANCE_MINUTES, -1) == 15
+        }
+        val warning30 = intents.single {
+            it.action == ACTION_ADVANCE_WARNING && it.getIntExtra(EXTRA_ADVANCE_MINUTES, -1) == 30
+        }
+        assertEquals(200_000L, alarms[intents.indexOf(warning30)].triggerAtTime)
+        assertEquals(1_100_000L, alarms[intents.indexOf(warning15)].triggerAtTime)
+    }
+
+    @Test
+    fun `advance warning inside selected interval is not created`() {
+        val warningScheduler = AlarmReminderScheduler(
+            context = ApplicationProvider.getApplicationContext(),
+            advanceMinutesProvider = { it.advanceReminderMinutes ?: emptyList() },
+            nowProvider = { 1_000L },
+        )
+
+        warningScheduler.schedule(
+            reminder(id = 9L, dueAtUtc = 61_000L, advanceMinutes = listOf(30)),
+        )
+
+        val alarm = shadowAlarmManager.scheduledAlarms.single()
+        assertEquals(ACTION_ALARM, shadowOf(alarm.operation).savedIntent.action)
+        assertEquals(61_000L, alarm.triggerAtTime)
+    }
+
+    @Test
+    fun `cancel removes both main and advance warning alarms`() {
+        val warningScheduler = AlarmReminderScheduler(
+            context = ApplicationProvider.getApplicationContext(),
+            advanceMinutesProvider = { it.advanceReminderMinutes ?: emptyList() },
+            nowProvider = { 1_000L },
+        )
+        warningScheduler.schedule(
+            reminder(id = 10L, dueAtUtc = 2_000_000L, advanceMinutes = listOf(30)),
+        )
+        assertEquals(2, shadowAlarmManager.scheduledAlarms.size)
+
+        warningScheduler.cancel(10L)
+
+        assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
     }
 }

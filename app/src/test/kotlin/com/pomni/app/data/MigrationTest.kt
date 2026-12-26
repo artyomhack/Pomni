@@ -13,6 +13,7 @@ import com.pomni.app.data.db.MIGRATION_4_5
 import com.pomni.app.data.db.MIGRATION_5_6
 import com.pomni.app.data.db.MIGRATION_6_7
 import com.pomni.app.data.db.MIGRATION_7_8
+import com.pomni.app.data.db.MIGRATION_8_9
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.resolvedCompletionPhotoPaths
@@ -79,11 +80,11 @@ class MigrationTest {
     @Test
     fun `room v3 opens migrated database and reads old row with default new fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 8, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).close()
+        helper.runMigrationsAndValidate(dbPath(), 9, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .allowMainThreadQueries()
             .build()
         try {
@@ -113,11 +114,11 @@ class MigrationTest {
     @Test
     fun `migrated database stores and reads new completion fields`() {
         createVersion1WithRows().close()
-        helper.runMigrationsAndValidate(dbPath(), 8, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).close()
+        helper.runMigrationsAndValidate(dbPath(), 9, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).close()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val room = Room.databaseBuilder(context, PomniDatabase::class.java, dbPath())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .allowMainThreadQueries()
             .build()
         try {
@@ -350,6 +351,30 @@ class MigrationTest {
         val migrated = helper.runMigrationsAndValidate(dbPath(), 8, true, MIGRATION_7_8)
         try {
             migrated.query("SELECT deletedAtUtc FROM reminders WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun `migration 8 to 9 adds nullable advanceReminderMinutes`() {
+        val db = helper.createDatabase(dbPath(), 8)
+        db.execSQL(
+            "INSERT INTO reminders (id, text, dueAtUtc, urgency, topicId, topicIds, isCompleted, recurrence, " +
+                "repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, " +
+                "descriptionVoiceDurationMs, completionPhotoPath, completionPhotoPaths, createdAtUtc, " +
+                "completedAtUtc, completionComment, deletedAtUtc) " +
+                "VALUES (1, 'Старое', 5000, 'NORMAL', NULL, '', 0, 'NONE', '', 0, 0, NULL, NULL, NULL, " +
+                "NULL, '', 100, NULL, NULL, NULL)",
+        )
+        db.close()
+
+        val migrated = helper.runMigrationsAndValidate(dbPath(), 9, true, MIGRATION_8_9)
+        try {
+            migrated.query("SELECT advanceReminderMinutes FROM reminders WHERE id = 1").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertTrue(cursor.isNull(0))
             }

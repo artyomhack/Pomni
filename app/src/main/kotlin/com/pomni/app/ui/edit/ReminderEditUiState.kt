@@ -18,6 +18,8 @@ data class ReminderEditUiState(
     val topicIds: Set<Long> = emptySet(),
     val requirePhotoConfirmation: Boolean = false,
     val alarmEnabled: Boolean = false,
+    /** Интервалы предупреждений заранее; null — наследовать значение из настроек. */
+    val advanceReminderMinutes: List<Int>? = null,
     val description: List<DescriptionBlock> = emptyList(),
     val isCompleted: Boolean = false,
     val completionPhotos: List<String> = emptyList(),

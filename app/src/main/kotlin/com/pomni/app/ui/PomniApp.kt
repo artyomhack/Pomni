@@ -421,6 +421,9 @@ fun PomniApp(container: AppContainer) {
             backupManager = container.backupManager,
             appVersion = appVersion,
             onRescheduleSummary = { container.missedSummaryScheduler.reschedule() },
+            onAdvanceSettingsChanged = {
+                scope.launch { container.reminderRescheduler.rescheduleAll() }
+            },
             onBack = { personalizationOpen = false },
         )
     } else {
@@ -608,12 +611,15 @@ private fun ReminderEditRoute(
             }
             started = true
         }
+        val defaultAdvanceMinutes by container.settings.defaultAdvanceReminderMinutes
+            .collectAsStateWithLifecycle()
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
                 iconStore = container.topicIconStore,
                 allowPastDates = allowPastDates,
                 timeFormat = timeFormat,
+                defaultAdvanceReminderMinutes = defaultAdvanceMinutes,
                 voiceViewModel = voiceViewModel,
                 onDone = { saved ->
                     onDone(saved, editViewModel.uiState.value.calendarDateUtc)

@@ -514,4 +514,6 @@
     <string name="filters_photo_option">Фото-подтверждение</string>
     <string name="analytics_period_clear">Очистить</string>
     <string name="analytics_period_empty_hint">Выберите начало и конец периода в календаре</string>
+    <string name="missed_actions_content_description">Действия с задачей</string>
+    <string name="rescheduled_snackbar">Перенесено</string>
 </resources>

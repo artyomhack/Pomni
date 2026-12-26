@@ -172,6 +172,8 @@ import java.time.YearMonth
 import java.util.Locale
 
 private const val NO_REMINDER_ID = 0L
+
+private data class RescheduleUndo(val reminderId: Long, val oldDueAtUtc: Long, val token: Int)
 private const val UNDO_CANCEL_SNACKBAR_MS = 6_000
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -257,10 +259,18 @@ fun ReminderListScreen(
     var rescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var customRescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var customRescheduleDateEpoch by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
+    var missedActionReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var undoReschedule by remember { mutableStateOf<RescheduleUndo?>(null) }
     val deleteReminderSoft: (Reminder) -> Unit = { reminder ->
         viewModel.softDeleteReminder(reminder.id)
         undoToken += 1
         undoDelete = reminder.id to undoToken
+    }
+    val rescheduleWithUndo: (Reminder, Long) -> Unit = { reminder, newDue ->
+        val oldDue = reminder.dueAtUtc
+        viewModel.reschedule(reminder.id, newDue)
+        undoToken += 1
+        undoReschedule = RescheduleUndo(reminder.id, oldDue, undoToken)
     }
 
     LaunchedEffect(state.completed) {
@@ -572,8 +582,7 @@ fun ReminderListScreen(
                             today = today,
                             nowMillis = nowMillis,
                             onToggle = { missedExpanded = !missedExpanded },
-                            onComplete = { reminder -> onCompleteClick(reminder) },
-                            onDelete = { reminder -> deleteReminderSoft(reminder) },
+                            onOpenActions = { reminder -> missedActionReminderId = reminder.id },
                             modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.xs),
                         )
                     }
@@ -819,6 +828,25 @@ fun ReminderListScreen(
                         )
                     }
                 }
+            }
+            val pendingRescheduleUndo = undoReschedule
+            if (pendingRescheduleUndo != null) {
+                UndoCancelSnackbar(
+                    token = pendingRescheduleUndo.token,
+                    message = stringResource(R.string.rescheduled_snackbar),
+                    actionLabel = stringResource(R.string.deleted_undo),
+                    testTag = "undo_reschedule_snackbar",
+                    onUndo = {
+                        viewModel.reschedule(pendingRescheduleUndo.reminderId, pendingRescheduleUndo.oldDueAtUtc)
+                        undoReschedule = null
+                    },
+                    onTimeout = {
+                        if (undoReschedule == pendingRescheduleUndo) undoReschedule = null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                )
             }
             val pendingUndo = undoCancel
             if (pendingUndo != null) {
@@ -1113,8 +1141,8 @@ fun ReminderListScreen(
                 initialMinute = existingTime.minute,
                 timeFormat = timeFormat,
                 onConfirm = { hour, minute ->
-                    viewModel.reschedule(
-                        customRescheduleReminder.id,
+                    rescheduleWithUndo(
+                        customRescheduleReminder,
                         dueAtMillis(date, java.time.LocalTime.of(hour, minute), zone),
                     )
                     customRescheduleReminderId = NO_REMINDER_ID
@@ -1130,6 +1158,73 @@ fun ReminderListScreen(
 
     BackHandler(enabled = calendarExpanded) {
         calendarExpanded = false
+    }
+
+    val missedActionReminder = missedActionReminderId
+        .takeIf { it != NO_REMINDER_ID }
+        ?.let { id -> state.active.firstOrNull { it.id == id } }
+    if (missedActionReminderId != NO_REMINDER_ID && missedActionReminder != null) {
+        ModalBottomSheet(
+            onDismissRequest = { missedActionReminderId = NO_REMINDER_ID },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PomniSpacing.lg)
+                    .padding(bottom = PomniSpacing.xl)
+                    .testTag("missed_actions_sheet"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = PomniSpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                    )
+                }
+                Text(
+                    text = missedActionReminder.text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = PomniSpacing.sm, vertical = PomniSpacing.xs),
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_repeat,
+                    label = stringResource(R.string.quick_menu_reschedule),
+                    tag = "missed_action_reschedule",
+                    onClick = {
+                        missedActionReminderId = NO_REMINDER_ID
+                        rescheduleReminderId = missedActionReminder.id
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_check,
+                    label = stringResource(R.string.quick_menu_complete),
+                    tag = "missed_action_complete",
+                    onClick = {
+                        missedActionReminderId = NO_REMINDER_ID
+                        onCompleteClick(missedActionReminder)
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_fullscreen,
+                    label = stringResource(R.string.quick_menu_details),
+                    tag = "missed_action_details",
+                    onClick = {
+                        missedActionReminderId = NO_REMINDER_ID
+                        onReminderClick(missedActionReminder.id)
+                    },
+                )
+            }
+        }
     }
 
     val quickReminder = quickMenuReminderId
@@ -1331,7 +1426,7 @@ fun ReminderListScreen(
                     tag = "reschedule_in_hour",
                     onClick = {
                         rescheduleReminderId = NO_REMINDER_ID
-                        viewModel.reschedule(rescheduleReminder.id, nowMillis + 60L * 60L * 1000L)
+                        rescheduleWithUndo(rescheduleReminder, nowMillis + 60L * 60L * 1000L)
                     },
                 )
                 RescheduleRow(
@@ -1339,10 +1434,7 @@ fun ReminderListScreen(
                     tag = "reschedule_evening",
                     onClick = {
                         rescheduleReminderId = NO_REMINDER_ID
-                        viewModel.reschedule(
-                            rescheduleReminder.id,
-                            scheduleEvening(today, nowMillis, zone),
-                        )
+                        rescheduleWithUndo(rescheduleReminder, scheduleEvening(today, nowMillis, zone))
                     },
                 )
                 RescheduleRow(
@@ -1350,7 +1442,7 @@ fun ReminderListScreen(
                     tag = "reschedule_tomorrow",
                     onClick = {
                         rescheduleReminderId = NO_REMINDER_ID
-                        viewModel.reschedule(rescheduleReminder.id, scheduleTomorrow(today, zone))
+                        rescheduleWithUndo(rescheduleReminder, scheduleTomorrow(today, zone))
                     },
                 )
                 RescheduleRow(
@@ -1376,11 +1468,11 @@ private fun MissedBlock(
     today: LocalDate,
     nowMillis: Long,
     onToggle: () -> Unit,
-    onComplete: (Reminder) -> Unit,
-    onDelete: (Reminder) -> Unit,
+    onOpenActions: (Reminder) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val toggleDescription = stringResource(R.string.missed_toggle)
+    val actionsDescription = stringResource(R.string.missed_actions_content_description)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1438,71 +1530,46 @@ private fun MissedBlock(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { onOpenActions(reminder) }
                         .padding(horizontal = PomniSpacing.md, vertical = PomniSpacing.sm)
                         .testTag("missed_item_${reminder.id}"),
                     verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
                 ) {
-                    Text(
-                        text = reminder.text,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.missed_at, missedTimeLabel(reminder.dueAtUtc, zone, timeFormat, today)),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     Row(
-                        modifier = Modifier.padding(top = PomniSpacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
                     ) {
-                        Button(
-                            onClick = { onComplete(reminder) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("missed_complete_${reminder.id}"),
-                            shape = RoundedCornerShape(percent = 50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.quick_menu_complete),
-                                style = MaterialTheme.typography.labelLarge,
+                                text = reminder.text,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.missed_at,
+                                    missedTimeLabel(reminder.dueAtUtc, zone, timeFormat, today),
+                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Button(
-                            onClick = { onDelete(reminder) },
+                        IconButton(
+                            onClick = { onOpenActions(reminder) },
                             modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("missed_delete_${reminder.id}"),
-                            shape = RoundedCornerShape(percent = 50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                .size(48.dp)
+                                .semantics { contentDescription = actionsDescription }
+                                .testTag("missed_actions_${reminder.id}"),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_delete),
+                                painter = painterResource(R.drawable.ic_chevron_right),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.quick_menu_delete),
-                                style = MaterialTheme.typography.labelLarge,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

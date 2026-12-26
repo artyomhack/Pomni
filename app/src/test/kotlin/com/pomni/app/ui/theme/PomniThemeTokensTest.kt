@@ -15,30 +15,30 @@ class PomniThemeTokensTest {
 
     @Test
     fun `standard palette tokens match plan colors`() {
-        assertEquals(Color(0xFFE2E0D8), PomniBackground)
-        assertEquals(Color(0xFFFFFFFF), PomniSurface)
-        assertEquals(Color(0xFFF4F3EF), PomniField)
-        assertEquals(Color(0xFF111111), PomniInk)
-        assertEquals(Color(0xFF5F5D56), PomniTextSecondary)
-        assertEquals(Color(0xFF8A877F), PomniOutline)
-        assertEquals(Color(0xFFD4D1C7), PomniDivider)
-        assertEquals(Color(0xFF111111), PomniPrimary)
+        assertEquals(Color(0xFFF7F0E9), PomniBackground)
+        assertEquals(Color(0xFFFFFAF5), PomniSurface)
+        assertEquals(Color(0xFFF1E7DE), PomniField)
+        assertEquals(Color(0xFF35271F), PomniInk)
+        assertEquals(Color(0xFF8B7B70), PomniTextSecondary)
+        assertEquals(Color(0xFFB5A396), PomniOutline)
+        assertEquals(Color(0xFFE9DED5), PomniDivider)
+        assertEquals(Color(0xFF76513A), PomniPrimary)
         assertEquals(Color(0xFFFFFFFF), PomniOnPrimary)
-        assertEquals(Color(0xFFD32F2F), PomniDanger)
+        assertEquals(Color(0xFFB96F5D), PomniDanger)
     }
 
     @Test
     fun `cool light palette tokens match plan colors`() {
-        assertEquals(Color(0xFFEEF1F4), PomniCoolLightBackground)
+        assertEquals(Color(0xFFFBFAF7), PomniCoolLightBackground)
         assertEquals(Color(0xFFFFFFFF), PomniCoolLightSurface)
-        assertEquals(Color(0xFFE4E8EE), PomniCoolLightField)
-        assertEquals(Color(0xFF14181F), PomniCoolLightInk)
-        assertEquals(Color(0xFF5B6573), PomniCoolLightTextSecondary)
-        assertEquals(Color(0xFF8791A0), PomniCoolLightOutline)
-        assertEquals(Color(0xFFC9D0DA), PomniCoolLightDivider)
-        assertEquals(Color(0xFF14181F), PomniCoolLightPrimary)
+        assertEquals(Color(0xFFF2F0EB), PomniCoolLightField)
+        assertEquals(Color(0xFF292724), PomniCoolLightInk)
+        assertEquals(Color(0xFF77736C), PomniCoolLightTextSecondary)
+        assertEquals(Color(0xFFAAA49A), PomniCoolLightOutline)
+        assertEquals(Color(0xFFE6E2D9), PomniCoolLightDivider)
+        assertEquals(Color(0xFF4B453F), PomniCoolLightPrimary)
         assertEquals(Color(0xFFFFFFFF), PomniCoolLightOnPrimary)
-        assertEquals(Color(0xFFD32F2F), PomniCoolLightDanger)
+        assertEquals(Color(0xFFB95F54), PomniCoolLightDanger)
     }
 
     @Test

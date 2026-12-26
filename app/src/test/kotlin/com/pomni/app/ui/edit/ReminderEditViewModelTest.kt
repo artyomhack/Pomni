@@ -98,11 +98,11 @@ class ReminderEditViewModelTest {
     @Test
     fun `onTextChange caps title at 30 characters`() {
         startNew()
-        viewModel.onTextChange("a".repeat(35))
+        viewModel.onTextChange("A".repeat(35))
         advance()
 
         assertEquals(30, state().text.length)
-        assertEquals("a".repeat(30), state().text)
+        assertEquals("A".repeat(30), state().text)
     }
 
     @Test
@@ -135,7 +135,7 @@ class ReminderEditViewModelTest {
     @Test
     fun `save with exactly 30 characters is allowed`() {
         startNew()
-        val text = "a".repeat(30)
+        val text = "A".repeat(30)
         viewModel.onTextChange(text)
         viewModel.onDueAtChange(futureMillis)
         advance()
@@ -343,9 +343,10 @@ class ReminderEditViewModelTest {
         viewModel.delete()
         advance()
 
-        assertEquals(listOf(6L), repository.deleteCalls)
+        assertEquals(listOf(6L), repository.softDeleteCalls)
+        assertTrue(repository.deleteCalls.isEmpty())
         assertTrue(state().isDeleted)
-        assertTrue(repository.currentReminders().isEmpty())
+        assertEquals(1, repository.currentReminders().count { it.deletedAtUtc != null })
     }
 
     @Test
@@ -356,6 +357,7 @@ class ReminderEditViewModelTest {
         advance()
 
         assertTrue(repository.deleteCalls.isEmpty())
+        assertTrue(repository.softDeleteCalls.isEmpty())
         assertFalse(state().isDeleted)
     }
 
@@ -752,5 +754,30 @@ class ReminderEditViewModelTest {
         advance()
         assertFalse(editing.uiState.value.returnToActiveAllowed)
         assertFalse(editing.uiState.value.returnToActive)
+    }
+
+    @Test
+    fun `new reminder uses provided initial due date`() {
+        viewModel.start(null, initialDueAtUtc = futureMillis)
+        advance()
+
+        assertEquals(futureMillis, state().dueAtUtc)
+    }
+
+    @Test
+    fun `first letter typed into empty title becomes uppercase and later edits are kept`() {
+        startNew()
+        viewModel.onTextChange("к")
+        advance()
+        assertEquals("К", state().text)
+
+        viewModel.onTextChange("Купить")
+        advance()
+        assertEquals("Купить", state().text)
+
+        viewModel.onTextChange("")
+        viewModel.onTextChange("п")
+        advance()
+        assertEquals("П", state().text)
     }
 }

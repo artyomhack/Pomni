@@ -533,4 +533,14 @@ class DescriptionEditorDialogTest {
         composeRule.waitForIdle()
         assertEquals(listOf(DescriptionBlock.Paragraph("Купить молоко")), saved)
     }
+
+    @Test
+    fun `first letter typed into empty notes block becomes uppercase`() {
+        setEditor(listOf(DescriptionBlock.Paragraph("")))
+        composeRule.waitForIdle()
+        focusField("description_block_0")
+        composeRule.onNodeWithTag("description_block_0").performTextInput("п")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("description_block_0").assertTextEquals("П")
+    }
 }

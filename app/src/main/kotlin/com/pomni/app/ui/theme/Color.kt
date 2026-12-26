@@ -2,31 +2,31 @@ package com.pomni.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ---- Стандартная (тёплая бежевая, по умолчанию) ----
-val PomniBackground = Color(0xFFE2E0D8)
-val PomniSurface = Color(0xFFFFFFFF)
-val PomniField = Color(0xFFF4F3EF)
-val PomniInk = Color(0xFF111111)
-val PomniTextSecondary = Color(0xFF5F5D56)
-val PomniOutline = Color(0xFF8A877F)
-val PomniDivider = Color(0xFFD4D1C7)
-val PomniPrimary = Color(0xFF111111)
+// ---- Стандартная (Pomni Soft, тёплая бежевая, по умолчанию) ----
+val PomniBackground = Color(0xFFF7F0E9)
+val PomniSurface = Color(0xFFFFFAF5)
+val PomniField = Color(0xFFF1E7DE)
+val PomniInk = Color(0xFF35271F)
+val PomniTextSecondary = Color(0xFF8B7B70)
+val PomniOutline = Color(0xFFB5A396)
+val PomniDivider = Color(0xFFE9DED5)
+val PomniPrimary = Color(0xFF76513A)
 val PomniOnPrimary = Color(0xFFFFFFFF)
-val PomniDanger = Color(0xFFD32F2F)
+val PomniDanger = Color(0xFFB96F5D)
 // Совместимое имя: вторичный текст стандартной темы.
 val PomniMuted = PomniTextSecondary
 
-// ---- Светлая (холодная) ----
-val PomniCoolLightBackground = Color(0xFFEEF1F4)
+// ---- Светлая (Нейтральная) ----
+val PomniCoolLightBackground = Color(0xFFFBFAF7)
 val PomniCoolLightSurface = Color(0xFFFFFFFF)
-val PomniCoolLightField = Color(0xFFE4E8EE)
-val PomniCoolLightInk = Color(0xFF14181F)
-val PomniCoolLightTextSecondary = Color(0xFF5B6573)
-val PomniCoolLightOutline = Color(0xFF8791A0)
-val PomniCoolLightDivider = Color(0xFFC9D0DA)
-val PomniCoolLightPrimary = Color(0xFF14181F)
+val PomniCoolLightField = Color(0xFFF2F0EB)
+val PomniCoolLightInk = Color(0xFF292724)
+val PomniCoolLightTextSecondary = Color(0xFF77736C)
+val PomniCoolLightOutline = Color(0xFFAAA49A)
+val PomniCoolLightDivider = Color(0xFFE6E2D9)
+val PomniCoolLightPrimary = Color(0xFF4B453F)
 val PomniCoolLightOnPrimary = Color(0xFFFFFFFF)
-val PomniCoolLightDanger = Color(0xFFD32F2F)
+val PomniCoolLightDanger = Color(0xFFB95F54)
 
 // ---- Тёмная ----
 val PomniBackgroundDark = Color(0xFF0F1215)
@@ -44,3 +44,14 @@ val PomniMutedDark = PomniTextSecondaryDark
 // Псевдонимы старого тёмного набора (для совместимости имён).
 val PomniSurfaceCoolLight = PomniCoolLightSurface
 val PomniSurfaceDarkAlias = PomniSurfaceDark
+
+// ---- Тепловая карта аналитики ----
+val PomniHeatmapStandard: List<Color> = listOf(
+    Color(0xFFF3E9E1), Color(0xFFE8D4C5), Color(0xFFD4B39B), Color(0xFFAD8569), Color(0xFF76513A),
+)
+val PomniHeatmapLight: List<Color> = listOf(
+    Color(0xFFF0EEE9), Color(0xFFE2DCD1), Color(0xFFCDC2B3), Color(0xFF9D8D7B), Color(0xFF5B5148),
+)
+val PomniHeatmapDark: List<Color> = listOf(
+    Color(0xFF1A1E24), Color(0xFF242A32), Color(0xFF2A3038), Color(0xFF7C8695), Color(0xFFA9C6F2),
+)

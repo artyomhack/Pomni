@@ -15,14 +15,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -73,24 +77,28 @@ import com.pomni.app.R
 import com.pomni.app.speech.OfflineDownloadResult
 import com.pomni.app.data.TimeFormat
 import com.pomni.app.data.TopicIconBitmapCache
+import com.pomni.app.ui.analytics.AnalyticsScreen
+import com.pomni.app.ui.analytics.AnalyticsViewModel
 import com.pomni.app.ui.archive.ArchiveScreen
 import com.pomni.app.ui.calendar.CalendarScreen
 import com.pomni.app.ui.calendar.CalendarViewModel
 import com.pomni.app.ui.edit.ReminderEditLoadingScreen
 import com.pomni.app.ui.edit.ReminderEditScreen
 import com.pomni.app.ui.edit.ReminderEditViewModel
+import com.pomni.app.ui.edit.defaultDueAtForNewReminder
 import com.pomni.app.ui.list.ReminderListScreen
 import com.pomni.app.ui.list.ReminderListViewModel
 import com.pomni.app.ui.list.VoiceInputViewModel
 import com.pomni.app.ui.personalization.PersonalizationScreen
 import com.pomni.app.ui.personalization.PersonalizationViewModel
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private const val NO_REMINDER_ID = 0L
 private const val PREFS_NAME = "pomni_prefs"
 private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
 
-enum class AppTab { REMINDERS, CALENDAR, ARCHIVE }
+enum class AppTab { REMINDERS, CALENDAR, ANALYTICS, ARCHIVE }
 
 @Composable
 fun PomniApp(container: AppContainer) {
@@ -101,6 +109,10 @@ fun PomniApp(container: AppContainer) {
     }
     val context = LocalContext.current
     val timeFormat by container.settings.timeFormat.collectAsStateWithLifecycle()
+    val permissionsHiddenUntil by container.settings.permissionsHiddenUntil.collectAsStateWithLifecycle()
+    val trashRetentionDays by container.settings.trashRetentionDays.collectAsStateWithLifecycle()
+    val showAddLongPressHint by container.settings.showAddLongPressHint.collectAsStateWithLifecycle()
+    val showCardLongPressHint by container.settings.showCardLongPressHint.collectAsStateWithLifecycle()
     val appVersion = remember(context) { appVersionLabel(context) }
     val scope = rememberCoroutineScope()
     var editOpen by rememberSaveable { mutableStateOf(false) }
@@ -110,6 +122,7 @@ fun PomniApp(container: AppContainer) {
     var editFromCalendar by rememberSaveable { mutableStateOf(false) }
     var editFromArchive by rememberSaveable { mutableStateOf(false) }
     var pendingVoiceText by rememberSaveable { mutableStateOf("") }
+    var pendingNewDueAtUtc by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
     var tab by rememberSaveable { mutableStateOf(AppTab.REMINDERS) }
 
     val voiceViewModel: VoiceInputViewModel = viewModel(
@@ -120,6 +133,16 @@ fun PomniApp(container: AppContainer) {
     val calendarViewModel: CalendarViewModel = viewModel(
         factory = viewModelFactory {
             initializer { CalendarViewModel(container.repository, container.clock, container.zone) }
+        },
+    )
+    val analyticsViewModel: AnalyticsViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { AnalyticsViewModel(container.repository) }
+        },
+    )
+    val listViewModel: ReminderListViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { ReminderListViewModel(container.repository) }
         },
     )
     val personalizationViewModel: PersonalizationViewModel = viewModel(
@@ -149,6 +172,7 @@ fun PomniApp(container: AppContainer) {
     val downloadNeedsInternetMessage = stringResource(R.string.speech_download_needs_internet)
     LaunchedEffect(Unit) {
         voiceViewModel.prepareOfflineModels()
+        container.missedSummaryScheduler.reschedule()
     }
     // Результат и ошибка голоса обрабатываются здесь, а не в ReminderListScreen: голосовая VM
     // живёт на уровне Activity и переживает открытие формы. Результат, пришедший при уже открытой
@@ -159,6 +183,9 @@ fun PomniApp(container: AppContainer) {
         if (text != null && !editOpen) {
             voiceViewModel.consumeResult()
             pendingVoiceText = text
+            val today = LocalDate.now(container.zone)
+            val selected = listViewModel.uiState.value.filter.selectedDay ?: today
+            pendingNewDueAtUtc = defaultDueAtForNewReminder(selected, today, container.clock.millis(), container.zone)
             editReminderId = NO_REMINDER_ID
             editSession += 1
             editFromCalendar = false
@@ -267,11 +294,6 @@ fun PomniApp(container: AppContainer) {
         runCatching { context.startActivity(intent) }
     }
 
-    val listViewModel: ReminderListViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer { ReminderListViewModel(container.repository) }
-        },
-    )
     val topicsFlow = remember(container) { container.repository.observeTopics() }
     val topics by topicsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     // Заранее декодируем пользовательские иконки тематик в общий кэш, чтобы при переходах
@@ -284,7 +306,13 @@ fun PomniApp(container: AppContainer) {
 
     if (!editOpen && !personalizationOpen) {
         val bottomNav: @Composable () -> Unit = {
-            PomniBottomNav(selected = tab, onSelect = { tab = it })
+            PomniBottomNav(
+                selected = tab,
+                onSelect = { target ->
+                    voiceViewModel.cancelRecognition()
+                    tab = target
+                },
+            )
         }
         when (tab) {
             AppTab.REMINDERS -> {
@@ -299,14 +327,26 @@ fun PomniApp(container: AppContainer) {
                     microphoneGranted = microphoneGranted,
                     snackbarHostState = snackbarHostState,
                     timeFormat = timeFormat,
+                    permissionsHiddenUntil = permissionsHiddenUntil,
+                    onHidePermissionsForDay = { container.settings.hidePermissionsCardForDay() },
+                    showAddLongPressHint = showAddLongPressHint,
+                    showCardLongPressHint = showCardLongPressHint,
+                    onDismissAddLongPressHint = { container.settings.dismissAddLongPressHint() },
+                    onDismissCardLongPressHint = { container.settings.dismissCardLongPressHint() },
                     bottomBar = bottomNav,
                     onRequestExactAlarmPermission = openExactAlarmSettings,
                     onOpenNotificationSettings = openNotificationSettings,
                     onOpenMicrophoneSettings = { openAppDetailsSettings(context) },
                     onMicrophonePermissionResult = { granted -> microphoneGranted = granted },
-                    onAddClick = {
+                    onAddClick = { selectedDay ->
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""
+                        pendingNewDueAtUtc = defaultDueAtForNewReminder(
+                            selectedDay = selectedDay,
+                            today = LocalDate.now(container.zone),
+                            nowMillis = container.clock.millis(),
+                            zone = container.zone,
+                        )
                         editReminderId = NO_REMINDER_ID
                         editSession += 1
                         editFromCalendar = false
@@ -316,6 +356,7 @@ fun PomniApp(container: AppContainer) {
                     onReminderClick = { id ->
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""
+                        pendingNewDueAtUtc = Long.MIN_VALUE
                         editReminderId = id
                         editSession += 1
                         editFromCalendar = false
@@ -341,12 +382,22 @@ fun PomniApp(container: AppContainer) {
                     onPlannedClick = { id ->
                         voiceViewModel.cancelRecognition()
                         pendingVoiceText = ""
+                        pendingNewDueAtUtc = Long.MIN_VALUE
                         editReminderId = id
                         editSession += 1
                         editFromCalendar = true
                         editFromArchive = false
                         editOpen = true
                     },
+                )
+            }
+            AppTab.ANALYTICS -> {
+                BackHandler { tab = AppTab.REMINDERS }
+                AnalyticsScreen(
+                    viewModel = analyticsViewModel,
+                    bottomBar = bottomNav,
+                    zone = container.zone,
+                    timeFormat = timeFormat,
                 )
             }
             AppTab.ARCHIVE -> {
@@ -358,15 +409,7 @@ fun PomniApp(container: AppContainer) {
                     bottomBar = bottomNav,
                     zone = container.zone,
                     timeFormat = timeFormat,
-                    onReminderClick = { id ->
-                        voiceViewModel.cancelRecognition()
-                        pendingVoiceText = ""
-                        editReminderId = id
-                        editSession += 1
-                        editFromCalendar = false
-                        editFromArchive = true
-                        editOpen = true
-                    },
+                    trashRetentionDays = trashRetentionDays,
                 )
             }
         }
@@ -377,6 +420,7 @@ fun PomniApp(container: AppContainer) {
             settings = container.settings,
             backupManager = container.backupManager,
             appVersion = appVersion,
+            onRescheduleSummary = { container.missedSummaryScheduler.reschedule() },
             onBack = { personalizationOpen = false },
         )
     } else {
@@ -396,6 +440,7 @@ fun PomniApp(container: AppContainer) {
                 voiceViewModel = voiceViewModel,
                 reminderId = reminderId,
                 initialText = pendingVoiceText.takeIf { it.isNotEmpty() },
+                initialDueAtUtc = pendingNewDueAtUtc.takeIf { it != Long.MIN_VALUE },
                 allowPastDates = editFromCalendar || editFromArchive,
                 timeFormat = timeFormat,
                 onDone = { saved, calendarDateUtc ->
@@ -403,6 +448,7 @@ fun PomniApp(container: AppContainer) {
                     val wasFromArchive = editFromArchive
                     editOpen = false
                     pendingVoiceText = ""
+                    pendingNewDueAtUtc = Long.MIN_VALUE
                     editFromCalendar = false
                     editFromArchive = false
                     if (wasFromCalendar) {
@@ -428,22 +474,22 @@ private fun PomniBottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .testTag("bottom_nav")
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(percent = 50))
+                .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PomniNavTab(
                 label = stringResource(R.string.tab_reminders),
-                iconRes = R.drawable.ic_tasks,
+                iconRes = R.drawable.ic_home,
                 selected = selected == AppTab.REMINDERS,
                 onClick = { onSelect(AppTab.REMINDERS) },
                 modifier = Modifier
@@ -458,6 +504,15 @@ private fun PomniBottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .testTag("tab_calendar"),
+            )
+            PomniNavTab(
+                label = stringResource(R.string.tab_analytics),
+                iconRes = R.drawable.ic_analytics,
+                selected = selected == AppTab.ANALYTICS,
+                onClick = { onSelect(AppTab.ANALYTICS) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tab_analytics"),
             )
             PomniNavTab(
                 label = stringResource(R.string.tab_archive),
@@ -486,30 +541,33 @@ private fun PomniNavTab(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(background)
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = foreground,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(19.dp),
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             ),
             color = foreground,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -523,6 +581,7 @@ private fun ReminderEditRoute(
     voiceViewModel: VoiceInputViewModel,
     reminderId: Long?,
     initialText: String?,
+    initialDueAtUtc: Long?,
     allowPastDates: Boolean,
     timeFormat: TimeFormat,
     onDone: (Boolean, Long?) -> Unit,
@@ -542,8 +601,8 @@ private fun ReminderEditRoute(
             },
         )
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(reminderId, initialText, allowPastDates) {
-            editViewModel.start(reminderId, allowPastDue = allowPastDates)
+        LaunchedEffect(reminderId, initialText, initialDueAtUtc, allowPastDates) {
+            editViewModel.start(reminderId, allowPastDue = allowPastDates, initialDueAtUtc = initialDueAtUtc)
             if (!initialText.isNullOrBlank()) {
                 editViewModel.onTranscribedText(initialText)
             }

@@ -58,6 +58,27 @@ class ReminderActionReceiver : BroadcastReceiver() {
     }
 }
 
+class MissedSummaryReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_MISSED_SUMMARY) return
+        val container = (context.applicationContext as? PomniApplication)?.container ?: return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val now = container.clock.millis()
+                val missedCount = container.repository.getActiveReminders()
+                    .count { it.dueAtUtc < now }
+                if (missedCount > 0) {
+                    container.notifier.showMissedSummary(missedCount)
+                }
+                container.missedSummaryScheduler.reschedule(now)
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+}
+
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -66,6 +87,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 container.reminderRescheduler.rescheduleAll()
+                container.missedSummaryScheduler.reschedule()
             } finally {
                 pendingResult?.finish()
             }

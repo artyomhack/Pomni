@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -72,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -101,6 +104,8 @@ import com.pomni.app.ui.formatShortDate
 import com.pomni.app.ui.list.VoiceInputViewModel
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
+import com.pomni.app.ui.theme.PomniFormMaxWidth
+import com.pomni.app.ui.theme.PomniSpacing
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import java.time.Clock
@@ -210,14 +215,21 @@ fun ReminderEditScreen(
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .padding(padding)
-                .fillMaxSize()
+                .fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = PomniFormMaxWidth)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = PomniSpacing.lg)
+                .padding(top = PomniSpacing.md, bottom = PomniSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PomniSpacing.md),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -726,6 +738,7 @@ fun ReminderEditScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -1349,7 +1362,10 @@ private fun PomniInputField(
                     if (value.isEmpty()) {
                         Text(
                             text = placeholder,
-                            style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                            style = textStyle.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                fontStyle = FontStyle.Italic,
+                            ),
                         )
                     }
                     innerTextField()

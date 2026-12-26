@@ -25,16 +25,26 @@ class FakeReminderDao : ReminderDao {
     }
 
     override fun observeActive(): Flow<List<Reminder>> =
-        state.map { list -> list.filter { !it.isCompleted }.sortedBy { it.dueAtUtc } }
+        state.map { list -> list.filter { !it.isCompleted && it.deletedAtUtc == null }.sortedBy { it.dueAtUtc } }
 
     override fun observeCompleted(): Flow<List<Reminder>> =
-        state.map { list -> list.filter { it.isCompleted }.sortedBy { it.dueAtUtc } }
+        state.map { list -> list.filter { it.isCompleted && it.deletedAtUtc == null }.sortedBy { it.dueAtUtc } }
+
+    override fun observeDeleted(): Flow<List<Reminder>> =
+        state.map { list -> list.filter { it.deletedAtUtc != null }.sortedByDescending { it.deletedAtUtc } }
+
+    override suspend fun getDeleted(): List<Reminder> =
+        state.value.filter { it.deletedAtUtc != null }.sortedByDescending { it.deletedAtUtc }
 
     override suspend fun getById(id: Long): Reminder? = state.value.firstOrNull { it.id == id }
 
-    override suspend fun getActive(): List<Reminder> = state.value.filter { !it.isCompleted }
+    override suspend fun getActive(): List<Reminder> = state.value.filter { !it.isCompleted && it.deletedAtUtc == null }
 
     override suspend fun getAll(): List<Reminder> = state.value.sortedBy { it.id }
+
+    override suspend fun deleteExpiredDeleted(cutoff: Long) {
+        state.value = state.value.filterNot { it.deletedAtUtc != null && it.deletedAtUtc < cutoff }
+    }
 
     override suspend fun insert(reminder: Reminder): Long = insertSync(reminder)
 

@@ -171,7 +171,7 @@ class BackupManager(
         val dbVersion = json.optInt("databaseVersion", -1)
         if (json.optString("format") != FORMAT_NAME ||
             json.optInt("formatVersion", -1) != FORMAT_VERSION ||
-            (dbVersion != DATABASE_VERSION && dbVersion != LEGACY_DATABASE_VERSION_V6)
+            dbVersion !in LEGACY_DATABASE_VERSIONS
         ) {
             throw BackupException(context.getString(R.string.backup_error_unsupported))
         }
@@ -245,6 +245,7 @@ class BackupManager(
         put("createdAtUtc", reminder.createdAtUtc)
         putNullable("completedAtUtc", reminder.completedAtUtc)
         putNullable("completionComment", reminder.completionComment)
+        putNullable("deletedAtUtc", reminder.deletedAtUtc)
     }
 
     private fun parseTopics(array: JSONArray?): List<Topic> {
@@ -288,6 +289,7 @@ class BackupManager(
                 createdAtUtc = obj.optLong("createdAtUtc", 0L),
                 completedAtUtc = obj.optNullableLong("completedAtUtc"),
                 completionComment = obj.optNullableString("completionComment"),
+                deletedAtUtc = obj.optNullableLong("deletedAtUtc"),
             )
         }
     }
@@ -374,8 +376,8 @@ class BackupManager(
     companion object {
         const val FORMAT_NAME = "pomni-backup"
         const val FORMAT_VERSION = 1
-        const val DATABASE_VERSION = 7
-        private const val LEGACY_DATABASE_VERSION_V6 = 6
+        const val DATABASE_VERSION = 8
+        private val LEGACY_DATABASE_VERSIONS = setOf(6, 7, 8)
         const val FILE_EXTENSION = "pomni"
         private const val MANIFEST_ENTRY = "manifest.json"
         private const val FILE_PREFIX = "files/"

@@ -57,6 +57,8 @@ data class Reminder(
     val createdAtUtc: Long,
     val completedAtUtc: Long? = null,
     val completionComment: String? = null,
+    /** Время мягкого удаления: пока не null, напоминание лежит в корзине архива. */
+    val deletedAtUtc: Long? = null,
 )
 
 /** Идентификаторы тематик напоминания: новые множественные + fallback на старое одиночное поле. */

@@ -1,5 +1,6 @@
 package com.pomni.app.ui
 
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,7 +79,8 @@ fun CompletionCommentDialog(
                     placeholder = {
                         Text(
                             text = stringResource(R.string.comment_field_placeholder),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            fontStyle = FontStyle.Italic,
                         )
                     },
                     minLines = 3,

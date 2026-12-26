@@ -21,10 +21,15 @@ fun sendFeedbackEmail(context: Context, appVersion: String): Boolean {
         Build.VERSION.RELEASE,
     )
     val recipient = context.getString(R.string.feedback_email_address).trim()
-    val uri = if (recipient.isEmpty()) Uri.parse("mailto:") else Uri.parse("mailto:$recipient")
+    // Адрес, тему и тело кладём прямо в mailto-ссылку: Gmail и часть почтовых приложений
+    // игнорируют EXTRA_SUBJECT/EXTRA_TEXT/EXTRA_EMAIL у ACTION_SENDTO и открывают пустое письмо.
+    val encodedSubject = Uri.encode(subject)
+    val encodedBody = Uri.encode(body)
+    val uri = Uri.parse("mailto:$recipient?subject=$encodedSubject&body=$encodedBody")
     val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
         putExtra(Intent.EXTRA_SUBJECT, subject)
         putExtra(Intent.EXTRA_TEXT, body)
+        if (recipient.isNotEmpty()) putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
     }
     val gmailIntent = Intent(intent).setPackage(GMAIL_PACKAGE)
     return try {

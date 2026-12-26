@@ -4,7 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
-@Database(entities = [Reminder::class, Topic::class, CompletionVersion::class], version = 7, exportSchema = true)
+@Database(entities = [Reminder::class, Topic::class, CompletionVersion::class], version = 8, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class PomniDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao

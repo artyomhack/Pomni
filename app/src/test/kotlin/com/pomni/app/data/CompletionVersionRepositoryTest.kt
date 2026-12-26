@@ -186,4 +186,26 @@ class CompletionVersionRepositoryTest {
         val versions: List<CompletionVersion> = repository.getVersions(id)
         assertTrue(versions.isEmpty())
     }
+
+    @Test
+    fun `urgent photo-confirmation reminder can be completed without photo`() = runBlocking {
+        val id = repository.createReminder(
+            text = "Срочное без фото",
+            dueAtUtc = nowMillis + 3_600_000L,
+            urgency = Urgency.URGENT,
+            topicId = null,
+            recurrence = Recurrence.NONE,
+            repeatDays = emptySet(),
+            requirePhotoConfirmation = true,
+        )
+
+        assertTrue(repository.completeReminder(id, emptyList()))
+
+        val stored = reminderDao.getById(id)!!
+        assertTrue(stored.isCompleted)
+        assertTrue(stored.resolvedCompletionPhotoPaths.isEmpty())
+        val version = repository.getVersions(id).single()
+        assertTrue(version.isCurrent)
+        assertTrue(version.completionPhotoPaths.isEmpty())
+    }
 }

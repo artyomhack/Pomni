@@ -15,6 +15,7 @@ import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
+import com.pomni.app.ui.capitalizeFirstLetter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,7 @@ class ReminderEditViewModel(
     private var topicsJob: Job? = null
     private var saveJob: Job? = null
 
-    fun start(reminderId: Long?, allowPastDue: Boolean = false) {
+    fun start(reminderId: Long?, allowPastDue: Boolean = false, initialDueAtUtc: Long? = null) {
         this.allowPastDue = allowPastDue
         topicsJob?.cancel()
         topicsJob = viewModelScope.launch {
@@ -60,7 +61,7 @@ class ReminderEditViewModel(
             loadedDueAtUtc = null
             _uiState.value = ReminderEditUiState(
                 topics = _uiState.value.topics,
-                dueAtUtc = clock.millis() + DEFAULT_NEW_DUE_OFFSET_MS,
+                dueAtUtc = initialDueAtUtc ?: (clock.millis() + DEFAULT_NEW_DUE_OFFSET_MS),
             )
             return
         }
@@ -111,7 +112,11 @@ class ReminderEditViewModel(
 
     fun onTextChange(value: String) {
         // Название ограничено 30 символами; лишнее не вводится, счётчик показывает N / 30.
-        _uiState.update { it.copy(text = value.take(MAX_TEXT_LENGTH)) }
+        // Первая буква в пустом поле сразу заглавная.
+        _uiState.update { state ->
+            val next = if (state.text.isEmpty()) capitalizeFirstLetter(value) else value
+            state.copy(text = next.take(MAX_TEXT_LENGTH))
+        }
     }
 
     fun onDueAtChange(dueAtUtc: Long) {
@@ -188,7 +193,9 @@ class ReminderEditViewModel(
     /** Правка поля «Заметки»: абзацы описания, подзадачи и голосовые остаются на месте. */
     fun onNotesChange(value: String) {
         _uiState.update { state ->
-            state.copy(description = setDescriptionNotes(state.description, value))
+            val current = descriptionNotes(state.description)
+            val next = if (current.isEmpty()) capitalizeFirstLetter(value) else value
+            state.copy(description = setDescriptionNotes(state.description, next))
         }
     }
 
@@ -198,7 +205,11 @@ class ReminderEditViewModel(
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
             val current = descriptionNotes(state.description)
-            val combined = if (current.isBlank()) trimmed else current.trimEnd() + " " + trimmed
+            val combined = if (current.isBlank()) {
+                capitalizeFirstLetter(trimmed)
+            } else {
+                current.trimEnd() + " " + trimmed
+            }
             state.copy(description = setDescriptionNotes(state.description, combined))
         }
     }
@@ -220,7 +231,7 @@ class ReminderEditViewModel(
         if (trimmed.isEmpty()) return
         _uiState.update { state ->
             val combined = if (state.text.isBlank()) {
-                trimmed
+                capitalizeFirstLetter(trimmed)
             } else {
                 state.text.trimEnd() + " " + trimmed
             }
@@ -416,7 +427,8 @@ class ReminderEditViewModel(
     fun delete() {
         val id = _uiState.value.reminderId ?: return
         viewModelScope.launch {
-            repository.deleteReminder(id)
+            // Мягкое удаление: запись уходит в корзину архива и может быть восстановлена.
+            repository.softDeleteReminder(id)
             _uiState.update { it.copy(isDeleted = true) }
         }
     }

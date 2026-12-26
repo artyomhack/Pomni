@@ -151,6 +151,13 @@ class CalendarViewModel(
         }
     }
 
+    /** Мягкое удаление в корзину архива. */
+    fun softDeleteReminder(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteReminder(id)
+        }
+    }
+
     fun restoreVersion(versionId: Long) {
         viewModelScope.launch { repository.restoreVersion(versionId) }
     }

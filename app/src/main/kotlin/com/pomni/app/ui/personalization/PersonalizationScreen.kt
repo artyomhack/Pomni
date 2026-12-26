@@ -5,10 +5,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -51,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -58,7 +63,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +90,7 @@ fun PersonalizationScreen(
     settings: AppSettings,
     backupManager: BackupManager,
     appVersion: String,
+    onRescheduleSummary: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val topics by viewModel.topics.collectAsStateWithLifecycle()
@@ -90,6 +98,10 @@ fun PersonalizationScreen(
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val theme by settings.theme.collectAsStateWithLifecycle()
     val timeFormat by settings.timeFormat.collectAsStateWithLifecycle()
+    val trashRetentionDays by settings.trashRetentionDays.collectAsStateWithLifecycle()
+    val missedSummaryEnabled by settings.missedSummaryEnabled.collectAsStateWithLifecycle()
+    val missedSummaryIntervalDays by settings.missedSummaryIntervalDays.collectAsStateWithLifecycle()
+    val missedSummaryHour by settings.missedSummaryHour.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var backupBusy by remember { mutableStateOf(false) }
@@ -159,7 +171,11 @@ fun PersonalizationScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "appearance") {
-                    SettingsSection(title = stringResource(R.string.settings_theme_section)) {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_theme_section),
+                        iconRes = R.drawable.ic_personalization,
+                        description = stringResource(R.string.settings_theme_description),
+                    ) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,7 +208,11 @@ fun PersonalizationScreen(
                     }
                 }
                 item(key = "time_format") {
-                    SettingsSection(title = stringResource(R.string.settings_time_format_section)) {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_time_format_section),
+                        iconRes = R.drawable.ic_clock,
+                        description = stringResource(R.string.settings_time_format_description),
+                    ) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -213,7 +233,11 @@ fun PersonalizationScreen(
                     }
                 }
                 item(key = "topics") {
-                    SettingsSection(title = stringResource(R.string.topics_section)) {
+                    SettingsSection(
+                        title = stringResource(R.string.topics_section),
+                        iconRes = R.drawable.ic_tasks,
+                        description = stringResource(R.string.topics_section_description),
+                    ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             topics.forEachIndexed { index, topic ->
                                 TopicRow(
@@ -239,8 +263,8 @@ fun PersonalizationScreen(
                                     .testTag("topic_add_button"),
                                 shape = RoundedCornerShape(percent = 50),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                 ),
                             ) {
                                 Text(stringResource(R.string.topic_add), style = MaterialTheme.typography.labelLarge)
@@ -248,14 +272,116 @@ fun PersonalizationScreen(
                         }
                     }
                 }
-                item(key = "backup") {
-                    SettingsSection(title = stringResource(R.string.settings_backup_section)) {
+                item(key = "archive_settings") {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_archive_section),
+                        iconRes = R.drawable.ic_archive,
+                        description = stringResource(R.string.settings_archive_description),
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.settings_backup_description),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = stringResource(R.string.settings_trash_retention_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(7, 14, 30, 90).forEach { days ->
+                                    SettingOptionPill(
+                                        label = stringResource(R.string.settings_trash_retention_days, days),
+                                        selected = trashRetentionDays == days,
+                                        onClick = { settings.setTrashRetentionDays(days) },
+                                        modifier = Modifier.testTag("trash_retention_$days"),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_missed_summary_enabled),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_missed_summary_description),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = missedSummaryEnabled,
+                                    onCheckedChange = { enabled ->
+                                        settings.setMissedSummaryEnabled(enabled)
+                                        onRescheduleSummary()
+                                    },
+                                    modifier = Modifier.testTag("missed_summary_switch"),
+                                )
+                            }
+                            if (missedSummaryEnabled) {
+                                Text(
+                                    text = stringResource(R.string.settings_missed_summary_frequency),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(
+                                        1 to stringResource(R.string.missed_interval_daily),
+                                        3 to stringResource(R.string.missed_interval_3_days),
+                                        7 to stringResource(R.string.missed_interval_weekly),
+                                    ).forEach { (days, label) ->
+                                        SettingOptionPill(
+                                            label = label,
+                                            selected = missedSummaryIntervalDays == days,
+                                            onClick = {
+                                                settings.setMissedSummaryIntervalDays(days)
+                                                onRescheduleSummary()
+                                            },
+                                            modifier = Modifier.testTag("missed_interval_$days"),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.settings_missed_summary_time),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(9, 12, 18, 20).forEach { hour ->
+                                        SettingOptionPill(
+                                            label = String.format(java.util.Locale.ROOT, "%02d:00", hour),
+                                            selected = missedSummaryHour == hour,
+                                            onClick = {
+                                                settings.setMissedSummaryHour(hour)
+                                                onRescheduleSummary()
+                                            },
+                                            modifier = Modifier.testTag("missed_hour_$hour"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item(key = "backup") {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_backup_section),
+                        iconRes = R.drawable.ic_download,
+                        description = stringResource(R.string.settings_backup_description),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
                                     if (!backupBusy) {
@@ -330,13 +456,12 @@ fun PersonalizationScreen(
                     }
                 }
                 item(key = "feedback") {
-                    SettingsSection(title = stringResource(R.string.settings_feedback_section)) {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_feedback_section),
+                        iconRes = R.drawable.ic_edit,
+                        description = stringResource(R.string.settings_feedback_description),
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_feedback_description),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             Button(
                                 onClick = {
                                     if (!sendFeedbackEmail(context, appVersion)) {
@@ -352,8 +477,8 @@ fun PersonalizationScreen(
                                     .testTag("feedback_button"),
                                 shape = RoundedCornerShape(percent = 50),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                 ),
                             ) {
                                 Text(stringResource(R.string.feedback_send_action), style = MaterialTheme.typography.labelLarge)
@@ -362,7 +487,11 @@ fun PersonalizationScreen(
                     }
                 }
                 item(key = "about") {
-                    SettingsSection(title = stringResource(R.string.settings_about_section)) {
+                    SettingsSection(
+                        title = stringResource(R.string.settings_about_section),
+                        iconRes = R.drawable.ic_settings,
+                        description = stringResource(R.string.settings_about_description),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -450,6 +579,23 @@ fun PersonalizationScreen(
     deleteTarget?.let { topic ->
         AlertDialog(
             onDismissRequest = viewModel::dismissDelete,
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_delete),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            },
             title = { Text(stringResource(R.string.topic_delete_title)) },
             text = { Text(stringResource(R.string.topic_delete_message)) },
             confirmButton = {
@@ -475,21 +621,43 @@ fun PersonalizationScreen(
 @Composable
 private fun SettingsSection(
     title: String,
+    @DrawableRes iconRes: Int,
+    description: String? = null,
     content: @Composable () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        if (!description.isNullOrBlank()) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         content()
     }
 }
@@ -540,22 +708,38 @@ private fun TopicRow(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        TextButton(
+        val deleteInteraction = remember { MutableInteractionSource() }
+        val deletePressed by deleteInteraction.collectIsPressedAsState()
+        IconButton(
             onClick = onEdit,
-            modifier = Modifier.testTag("topic_edit_${topic.id}"),
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("topic_edit_${topic.id}"),
         ) {
-            Text(stringResource(R.string.topic_edit))
+            Icon(
+                painter = painterResource(R.drawable.ic_edit),
+                contentDescription = stringResource(R.string.topic_edit),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
-        TextButton(
+        IconButton(
             onClick = onDelete,
-            modifier = Modifier.testTag("topic_delete_${topic.id}"),
+            interactionSource = deleteInteraction,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("topic_delete_${topic.id}"),
         ) {
-            Text(
-                text = stringResource(R.string.topic_delete),
-                color = MaterialTheme.colorScheme.error,
+            Icon(
+                painter = painterResource(R.drawable.ic_delete),
+                contentDescription = stringResource(R.string.topic_delete),
+                tint = if (deletePressed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp),
             )
         }
     }

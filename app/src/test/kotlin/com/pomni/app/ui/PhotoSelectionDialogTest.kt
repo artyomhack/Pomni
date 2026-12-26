@@ -1,6 +1,7 @@
 package com.pomni.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -184,5 +185,33 @@ class PhotoSelectionDialogTest {
         composeRule.onNodeWithTag("photo_picker_remove_0").performClick()
         composeRule.waitForIdle()
         assertTrue(file.exists())
+    }
+
+    @Test
+    fun `urgent task can be completed without photo after checking skip checkbox`() {
+        var confirmed: List<String>? = null
+        composeRule.setContent {
+            PomniTheme {
+                PhotoSelectionDialog(
+                    reminderId = 1L,
+                    initialPhotos = emptyList(),
+                    photoStore = photoStore,
+                    allowSkipPhoto = true,
+                    onDismiss = {},
+                    onConfirm = { photos, _ -> confirmed = photos },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_skip_checkbox").assertExists()
+        composeRule.onNodeWithTag("photo_picker_confirm").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("photo_picker_skip_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_picker_confirm").assertIsEnabled()
+        composeRule.onNodeWithTag("photo_picker_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String>(), confirmed)
     }
 }

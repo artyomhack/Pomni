@@ -72,10 +72,13 @@ class FakeReminderRepository(
     fun currentReminders(): List<Reminder> = reminders.value
 
     override fun observeActive(): Flow<List<Reminder>> =
-        reminders.map { list -> list.filter { !it.isCompleted }.sortedBy { it.dueAtUtc } }
+        reminders.map { list -> list.filter { !it.isCompleted && it.deletedAtUtc == null }.sortedBy { it.dueAtUtc } }
 
     override fun observeCompleted(): Flow<List<Reminder>> =
-        reminders.map { list -> list.filter { it.isCompleted }.sortedBy { it.dueAtUtc } }
+        reminders.map { list -> list.filter { it.isCompleted && it.deletedAtUtc == null }.sortedBy { it.dueAtUtc } }
+
+    override fun observeDeleted(): Flow<List<Reminder>> =
+        reminders.map { list -> list.filter { it.deletedAtUtc != null }.sortedByDescending { it.deletedAtUtc } }
 
     override fun observeTopics(): Flow<List<Topic>> = topics
 
@@ -83,7 +86,8 @@ class FakeReminderRepository(
 
     override suspend fun getReminder(id: Long): Reminder? = reminders.value.firstOrNull { it.id == id }
 
-    override suspend fun getActiveReminders(): List<Reminder> = reminders.value.filter { !it.isCompleted }
+    override suspend fun getActiveReminders(): List<Reminder> =
+        reminders.value.filter { !it.isCompleted && it.deletedAtUtc == null }
 
     override suspend fun createReminder(
         text: String,
@@ -176,7 +180,7 @@ class FakeReminderRepository(
         require(normalized.size <= MAX_COMPLETION_PHOTOS) {
             "Too many completion photos: ${normalized.size}"
         }
-        if (current.requirePhotoConfirmation && normalized.isEmpty()) {
+        if (current.requirePhotoConfirmation && normalized.isEmpty() && current.urgency != Urgency.URGENT) {
             throw PhotoRequiredException("photo confirmation required")
         }
         val completedAt = clock.millis()
@@ -248,6 +252,37 @@ class FakeReminderRepository(
         deleteCalls += id
         reminders.value = reminders.value.filterNot { it.id == id }
         versions.value = versions.value.filterNot { it.reminderId == id }
+    }
+
+    val softDeleteCalls: MutableList<Long> = mutableListOf()
+
+    override suspend fun softDeleteReminder(id: Long) {
+        softDeleteCalls += id
+        val timestamp = clock.millis()
+        reminders.value = reminders.value.map {
+            if (it.id == id && it.deletedAtUtc == null) it.copy(deletedAtUtc = timestamp) else it
+        }
+    }
+
+    override suspend fun restoreDeletedReminder(id: Long) {
+        reminders.value = reminders.value.map {
+            if (it.id == id && it.deletedAtUtc != null) it.copy(deletedAtUtc = null) else it
+        }
+    }
+
+    override suspend fun deleteReminderPermanently(id: Long) = deleteReminder(id)
+
+    override suspend fun clearDeletedReminders(): Int {
+        val deleted = reminders.value.filter { it.deletedAtUtc != null }
+        deleted.forEach { deleteReminder(it.id) }
+        return deleted.size
+    }
+
+    override suspend fun purgeExpiredDeleted(retentionDays: Int, nowMillis: Long): Int {
+        val cutoff = nowMillis - retentionDays.coerceAtLeast(1) * 24L * 60L * 60L * 1000L
+        val expired = reminders.value.filter { (it.deletedAtUtc ?: Long.MAX_VALUE) < cutoff }
+        expired.forEach { deleteReminder(it.id) }
+        return expired.size
     }
 
     private fun insertVersion(version: CompletionVersion): Long {

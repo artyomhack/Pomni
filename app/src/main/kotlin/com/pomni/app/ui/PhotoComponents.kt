@@ -1,5 +1,7 @@
 package com.pomni.app.ui
 
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.font.FontStyle
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -369,10 +371,12 @@ fun PhotoSelectionDialog(
     topic: Topic? = null,
     iconStore: TopicIconStorage? = null,
     timeFormat: TimeFormat = TimeFormat.HOURS_24,
+    allowSkipPhoto: Boolean = false,
 ) {
     val context = LocalContext.current
     var photos by remember { mutableStateOf(initialPhotos.take(maxPhotos)) }
     var comment by remember { mutableStateOf(initialComment) }
+    var skipPhotoConfirmed by remember { mutableStateOf(false) }
     var showSourceChooser by remember { mutableStateOf(false) }
     val createdPaths = remember { mutableSetOf<String>() }
     val confirmed = remember { mutableStateOf(false) }
@@ -622,6 +626,36 @@ fun PhotoSelectionDialog(
                             )
                         }
 
+                        if (allowSkipPhoto && photos.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { skipPhotoConfirmed = !skipPhotoConfirmed }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("photo_picker_skip_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = skipPhotoConfirmed,
+                                    onCheckedChange = { skipPhotoConfirmed = it },
+                                    modifier = Modifier.testTag("photo_picker_skip_checkbox"),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.photo_picker_skip_checkbox),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.photo_picker_skip_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                         if (showComment) {
                             Spacer(modifier = Modifier.height(22.dp))
                             Text(
@@ -644,7 +678,8 @@ fun PhotoSelectionDialog(
                                     placeholder = {
                                         Text(
                                             text = stringResource(R.string.comment_field_placeholder),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                            fontStyle = FontStyle.Italic,
                                         )
                                     },
                                     minLines = 3,
@@ -670,12 +705,12 @@ fun PhotoSelectionDialog(
 
                     Button(
                         onClick = {
-                            if (photos.isNotEmpty()) {
+                            if (photos.isNotEmpty() || (allowSkipPhoto && skipPhotoConfirmed)) {
                                 confirmed.value = true
                                 onConfirm(photos.toList(), if (showComment) comment.trim() else "")
                             }
                         },
-                        enabled = photos.isNotEmpty(),
+                        enabled = photos.isNotEmpty() || (allowSkipPhoto && skipPhotoConfirmed),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -697,7 +732,12 @@ fun PhotoSelectionDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(
-                                if (showComment) R.string.photo_picker_complete else R.string.photo_picker_confirm,
+                                when {
+                                    photos.isEmpty() && allowSkipPhoto && skipPhotoConfirmed ->
+                                        R.string.photo_picker_complete_without_photo
+                                    showComment -> R.string.photo_picker_complete
+                                    else -> R.string.photo_picker_confirm
+                                },
                             ),
                             style = MaterialTheme.typography.labelLarge,
                         )

@@ -85,6 +85,7 @@ import com.pomni.app.R
 import com.pomni.app.data.DescriptionBlock
 import com.pomni.app.data.VoiceNoteRecorder
 import com.pomni.app.data.VoiceNoteStore
+import com.pomni.app.ui.capitalizeFirstLetter
 import com.pomni.app.ui.hasRecordAudioPermission
 import com.pomni.app.ui.list.RecordingWaves
 import com.pomni.app.ui.list.VoiceInputUiState
@@ -245,7 +246,7 @@ fun DescriptionEditorDialog(
         val start = (selection?.min ?: currentText.length).coerceIn(0, currentText.length)
         val end = (selection?.max ?: currentText.length).coerceIn(0, currentText.length)
         val insertion = when {
-            currentText.isBlank() -> trimmed
+            currentText.isBlank() -> capitalizeFirstLetter(trimmed)
             start == 0 -> "$trimmed "
             else -> {
                 val needsSpaceBefore = start > 0 && !currentText[start - 1].isWhitespace()
@@ -844,7 +845,10 @@ fun DescriptionEditorDialog(
                                                             deletionTargetId = null
                                                             deletionSourceId = null
                                                         }
-                                                        val newText = newValue.text.replace('\n', ' ')
+                                                        var newText = newValue.text.replace('\n', ' ')
+                                                        if (block.text.isEmpty() && newText.isNotEmpty()) {
+                                                            newText = capitalizeFirstLetter(newText)
+                                                        }
                                                         if (newText != block.text) {
                                                             blocks = blocks.map {
                                                                 if (it.id == item.id) {

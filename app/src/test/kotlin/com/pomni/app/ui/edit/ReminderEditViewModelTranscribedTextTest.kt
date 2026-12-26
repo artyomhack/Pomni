@@ -47,7 +47,7 @@ class ReminderEditViewModelTranscribedTextTest {
         viewModel.onTranscribedText("  купить хлеб  ")
         advance()
 
-        assertEquals("купить хлеб", state().text)
+        assertEquals("Купить хлеб", state().text)
     }
 
     @Test
@@ -89,7 +89,7 @@ class ReminderEditViewModelTranscribedTextTest {
         viewModel.onTranscribedText("купить хлеб")
         advance()
 
-        assertEquals("купить хлеб", state().text)
+        assertEquals("Купить хлеб", state().text)
         assertNull(state().textError)
     }
 
@@ -97,7 +97,7 @@ class ReminderEditViewModelTranscribedTextTest {
     fun `transcribed text of exactly 30 characters stays in title without description`() {
         viewModel.start(null)
         advance()
-        val text = "a".repeat(30)
+        val text = "A".repeat(30)
 
         viewModel.onTranscribedText(text)
         advance()
@@ -202,5 +202,35 @@ class ReminderEditViewModelTranscribedTextTest {
         advance()
 
         assertEquals("Позвонить врачу уточнить время приёма", descriptionNotes(state().description))
+    }
+
+    @Test
+    fun `first letter typed into empty notes becomes uppercase`() {
+        viewModel.start(null)
+        advance()
+
+        viewModel.onNotesChange("п")
+        advance()
+        assertEquals("П", descriptionNotes(state().description))
+
+        viewModel.onNotesChange("Привет")
+        advance()
+        assertEquals("Привет", descriptionNotes(state().description))
+
+        viewModel.onNotesChange("")
+        viewModel.onNotesChange("м")
+        advance()
+        assertEquals("М", descriptionNotes(state().description))
+    }
+
+    @Test
+    fun `empty notes voice transcription starts with uppercase`() {
+        viewModel.start(null)
+        advance()
+
+        viewModel.onNotesTranscribedText("  позвонить врачу  ")
+        advance()
+
+        assertEquals("Позвонить врачу", descriptionNotes(state().description))
     }
 }

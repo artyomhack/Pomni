@@ -49,6 +49,30 @@ class ReminderNotifier(
             vibrationPattern = longArrayOf(0, 500, 500, 500)
         }
         notificationManager.createNotificationChannel(alarmChannel)
+        val summaryChannel = NotificationChannel(
+            MISSED_SUMMARY_CHANNEL_ID,
+            appContext.getString(R.string.missed_summary_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        notificationManager.createNotificationChannel(summaryChannel)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun showMissedSummary(count: Int) {
+        if (count <= 0) return
+        if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) return
+        ensureChannel()
+        val notification = NotificationCompat.Builder(appContext, MISSED_SUMMARY_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(appContext.getString(R.string.missed_summary_notification_title, count))
+            .setContentText(appContext.getString(R.string.missed_summary_notification_text))
+            .setContentIntent(contentIntent())
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(appContext).notify(MISSED_SUMMARY_NOTIFICATION_ID, notification)
+        }
     }
 
     @SuppressLint("MissingPermission")

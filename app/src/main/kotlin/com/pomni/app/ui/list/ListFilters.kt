@@ -11,9 +11,12 @@ data class ReminderFilterState(
     val selectedDay: LocalDate? = null,
     val selectedTopicIds: Set<Long> = emptySet(),
     val selectedUrgencies: Set<Urgency> = emptySet(),
+    val onlyWithAlarm: Boolean = false,
+    val onlyWithPhotoConfirmation: Boolean = false,
 ) {
     val isActive: Boolean
-        get() = selectedDay != null || selectedTopicIds.isNotEmpty() || selectedUrgencies.isNotEmpty()
+        get() = selectedDay != null || selectedTopicIds.isNotEmpty() || selectedUrgencies.isNotEmpty() ||
+            onlyWithAlarm || onlyWithPhotoConfirmation
 }
 
 data class CompletedDayGroup(
@@ -38,7 +41,9 @@ fun filterReminders(
         reminder.resolvedTopicIds.any { it in filter.selectedTopicIds }
     val matchesUrgency = filter.selectedUrgencies.isEmpty() ||
         reminder.urgency in filter.selectedUrgencies
-    matchesDay && matchesTopic && matchesUrgency
+    val matchesAlarm = !filter.onlyWithAlarm || reminder.alarmEnabled
+    val matchesPhoto = !filter.onlyWithPhotoConfirmation || reminder.requirePhotoConfirmation
+    matchesDay && matchesTopic && matchesUrgency && matchesAlarm && matchesPhoto
 }
 
 fun completedOnDayCount(completed: List<Reminder>, day: LocalDate, zone: ZoneId): Int =

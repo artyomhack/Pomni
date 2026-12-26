@@ -1,4 +1,21 @@
 package com.pomni.app.ui.list
+import com.pomni.app.ui.edit.dueAtMillis
+import com.pomni.app.ui.edit.PomniTimePickerSheet
+import com.pomni.app.ui.edit.PomniDatePickerDialog
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import androidx.annotation.DrawableRes
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +39,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +78,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,10 +104,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -106,6 +134,7 @@ import com.pomni.app.data.PhotoStore
 import com.pomni.app.data.TopicIconStorage
 import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
+import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.CompletionCommentDialog
@@ -122,6 +151,7 @@ import com.pomni.app.ui.formatHourLabel
 import com.pomni.app.ui.formatListTime
 import com.pomni.app.ui.formatShortDate
 import com.pomni.app.ui.recurrenceLabelRes
+import com.pomni.app.ui.theme.PomniSpacing
 import com.pomni.app.ui.theme.UrgencyColors
 import com.pomni.app.ui.urgencyLabelRes
 import com.pomni.app.ui.hasRecordAudioPermission
@@ -134,12 +164,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import java.time.YearMonth
 import java.util.Locale
 
 private const val NO_REMINDER_ID = 0L
 private const val UNDO_CANCEL_SNACKBAR_MS = 6_000
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReminderListScreen(
     viewModel: ReminderListViewModel,
@@ -152,12 +183,18 @@ fun ReminderListScreen(
     microphoneGranted: Boolean,
     snackbarHostState: SnackbarHostState,
     timeFormat: TimeFormat = TimeFormat.HOURS_24,
+    permissionsHiddenUntil: Long = 0L,
+    onHidePermissionsForDay: () -> Unit = {},
+    showAddLongPressHint: Boolean = false,
+    showCardLongPressHint: Boolean = false,
+    onDismissAddLongPressHint: () -> Unit = {},
+    onDismissCardLongPressHint: () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenMicrophoneSettings: () -> Unit,
     onMicrophonePermissionResult: (Boolean) -> Unit = {},
-    onAddClick: () -> Unit,
+    onAddClick: (LocalDate) -> Unit,
     onReminderClick: (Long) -> Unit,
     onPersonalizationClick: () -> Unit = {},
 ) {
@@ -168,6 +205,9 @@ fun ReminderListScreen(
     val zone = remember { ZoneId.systemDefault() }
     val today = remember(zone) { LocalDate.now(zone) }
     var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var permissionCardExpanded by rememberSaveable { mutableStateOf(false) }
+    var missedExpanded by rememberSaveable { mutableStateOf(false) }
+    var calendarExpanded by rememberSaveable { mutableStateOf(false) }
     var segmentName by rememberSaveable { mutableStateOf(TaskSegment.ALL.name) }
     val segment = remember(segmentName) { TaskSegment.valueOf(segmentName) }
     val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
@@ -185,6 +225,7 @@ fun ReminderListScreen(
     }
 
     val onMicClick: () -> Unit = {
+        onDismissAddLongPressHint()
         if (voiceState.isRecognizing) {
             // Повторное нажатие во время записи отменяет распознавание.
             voiceViewModel.cancelRecognition()
@@ -204,7 +245,17 @@ fun ReminderListScreen(
     var pendingCommentReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingCommentMarkSubtasks by rememberSaveable { mutableStateOf(false) }
     var undoCancel by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    var undoDelete by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var undoToken by remember { mutableIntStateOf(0) }
+    var quickMenuReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var rescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var customRescheduleReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
+    var customRescheduleDateEpoch by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
+    val deleteReminderSoft: (Reminder) -> Unit = { reminder ->
+        viewModel.softDeleteReminder(reminder.id)
+        undoToken += 1
+        undoDelete = reminder.id to undoToken
+    }
 
     LaunchedEffect(state.completed) {
         if (photoBusyReminderId != NO_REMINDER_ID && state.completed.any { it.id == photoBusyReminderId }) {
@@ -244,7 +295,61 @@ fun ReminderListScreen(
         }
     }
 
+    LaunchedEffect(showAddLongPressHint) {
+        if (showAddLongPressHint) {
+            delay(8_000)
+            onDismissAddLongPressHint()
+        }
+    }
+    LaunchedEffect(showCardLongPressHint) {
+        if (showCardLongPressHint) {
+            delay(8_000)
+            onDismissCardLongPressHint()
+        }
+    }
     val listState = rememberLazyListState()
+    // Потягивание главного экрана вниз в самом верху плавно раскрывает календарь.
+    val pullThresholdPx = with(LocalDensity.current) { 140.dp.toPx() }
+    var pullAccumulator by remember { mutableFloatStateOf(0f) }
+    val calendarPullConnection = remember(listState, pullThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Любое движение списка вверх или не-палец сбрасывает накопленное натяжение:
+                // календарь открывается только осознанным потягиванием вниз в самом верху.
+                if (available.y < 0f || source != NestedScrollSource.UserInput) {
+                    pullAccumulator = 0f
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                val atVeryTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0 &&
+                    !listState.canScrollBackward
+                if (!calendarExpanded && available.y > 0f && atVeryTop &&
+                    source == NestedScrollSource.UserInput
+                ) {
+                    pullAccumulator += available.y
+                    if (pullAccumulator >= pullThresholdPx) {
+                        pullAccumulator = 0f
+                        calendarExpanded = true
+                    }
+                    return Offset(0f, available.y)
+                }
+                if (available.y <= 0f || !atVeryTop) pullAccumulator = 0f
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                pullAccumulator = 0f
+                return Velocity.Zero
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -297,7 +402,9 @@ fun ReminderListScreen(
             state.versionsByReminder.filterValues { it.isNotEmpty() }.keys
         }
         val filterBadgeCount = state.filter.selectedTopicIds.size +
-            state.filter.selectedUrgencies.size
+            state.filter.selectedUrgencies.size +
+            (if (state.filter.onlyWithAlarm) 1 else 0) +
+            (if (state.filter.onlyWithPhotoConfirmation) 1 else 0)
         val filtersActive = filterBadgeCount > 0
         val anyTasksForDay = activeCount + completedCount > 0
         val dayAllDone = activeCount == 0 && completedCount > 0
@@ -318,10 +425,59 @@ fun ReminderListScreen(
             formatDayWithWeekday(selectedDay)
         }
 
+                val permissionItems = buildList {
+                    if (!canScheduleExact) {
+                        add(
+                            PermissionCardItem(
+                                iconRes = R.drawable.ic_alarm,
+                                title = stringResource(R.string.exact_alarm_title),
+                                description = stringResource(R.string.exact_alarm_warning),
+                                actionLabel = stringResource(R.string.exact_alarm_grant),
+                                actionTag = "exact_alarm_grant_button",
+                                onAction = onRequestExactAlarmPermission,
+                            ),
+                        )
+                    }
+                    if (!notificationsEnabled) {
+                        add(
+                            PermissionCardItem(
+                                iconRes = R.drawable.ic_notification,
+                                title = stringResource(R.string.notifications_disabled_title),
+                                description = stringResource(R.string.notifications_disabled_hint),
+                                actionLabel = stringResource(R.string.notifications_settings),
+                                actionTag = "notifications_settings_button",
+                                onAction = onOpenNotificationSettings,
+                            ),
+                        )
+                    }
+                    if (!microphoneGranted) {
+                        add(
+                            PermissionCardItem(
+                                iconRes = R.drawable.ic_mic,
+                                title = stringResource(R.string.microphone_permission_title),
+                                description = stringResource(R.string.microphone_permission_hint),
+                                actionLabel = stringResource(R.string.microphone_settings),
+                                actionTag = "microphone_settings_button",
+                                onAction = onOpenMicrophoneSettings,
+                            ),
+                        )
+                    }
+                }
+                val permissionsHidden = nowMillis < permissionsHiddenUntil
+
+        val missedReminders = remember(state.active, nowMillis) {
+            state.active.filter { it.dueAtUtc < nowMillis }.sortedBy { it.dueAtUtc }
+        }
         // При запуске и выборе дня остаёмся на первом экране: хедер, полоса дней
         // и начало списка всегда видны; не прыгаем к метке «Сейчас»/последней записи.
         LaunchedEffect(selectedDay) {
             listState.scrollToItem(0)
+        }
+        // Прокрутка списка вверх (контент уходит вверх) сворачивает раскрытый календарь.
+        LaunchedEffect(listState.firstVisibleItemIndex, calendarExpanded) {
+            if (calendarExpanded && listState.firstVisibleItemIndex > 0) {
+                calendarExpanded = false
+            }
         }
 
         Box(
@@ -333,6 +489,7 @@ fun ReminderListScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(calendarPullConnection)
                     .testTag("reminder_list"),
                 contentPadding = PaddingValues(bottom = 184.dp),
             ) {
@@ -340,7 +497,7 @@ fun ReminderListScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, top = PomniSpacing.sm, end = PomniSpacing.xs, bottom = PomniSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -348,35 +505,6 @@ fun ReminderListScreen(
                             style = MaterialTheme.typography.headlineLarge,
                             modifier = Modifier.weight(1f),
                         )
-                        Box {
-                            IconButton(
-                                onClick = { filterSheetOpen = true },
-                                modifier = Modifier.testTag("filter_button"),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_filter),
-                                    contentDescription = stringResource(R.string.filters_title),
-                                )
-                            }
-                            if (filterBadgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 4.dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .testTag("filter_badge"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = filterBadgeCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                }
-                            }
-                        }
                         IconButton(
                             onClick = onPersonalizationClick,
                             modifier = Modifier.testTag("personalization_button"),
@@ -394,50 +522,46 @@ fun ReminderListScreen(
                         today = today,
                         selectedDay = selectedDay,
                         dayInfo = dayInfo,
-                        onDayClick = { day -> viewModel.toggleDay(day) },
+                        expanded = calendarExpanded,
+                        onToggleExpanded = { calendarExpanded = !calendarExpanded },
+                        onDayClick = { day ->
+                            viewModel.toggleDay(day)
+                            calendarExpanded = false
+                        },
                     )
                 }
 
-                if (!canScheduleExact) {
-                    item(key = "permission_exact_alarm") {
-                        PermissionBanner(
-                            iconRes = R.drawable.ic_alarm,
-                            title = stringResource(R.string.exact_alarm_title),
-                            description = stringResource(R.string.exact_alarm_warning),
-                            actionLabel = stringResource(R.string.exact_alarm_grant),
-                            onAction = onRequestExactAlarmPermission,
-                            descriptionTag = "exact_alarm_warning",
-                            actionTag = "exact_alarm_grant_button",
-                        )
-                    }
-                }
-                if (!notificationsEnabled) {
-                    item(key = "permission_notifications") {
-                        PermissionBanner(
-                            iconRes = R.drawable.ic_notification,
-                            title = stringResource(R.string.notifications_disabled_title),
-                            description = stringResource(R.string.notifications_disabled_hint),
-                            actionLabel = stringResource(R.string.notifications_settings),
-                            onAction = onOpenNotificationSettings,
-                            descriptionTag = "notifications_disabled_hint",
-                            actionTag = "notifications_settings_button",
-                        )
-                    }
-                }
-                if (!microphoneGranted) {
-                    item(key = "permission_microphone") {
-                        PermissionBanner(
-                            iconRes = R.drawable.ic_mic,
-                            title = stringResource(R.string.microphone_permission_title),
-                            description = stringResource(R.string.microphone_permission_hint),
-                            actionLabel = stringResource(R.string.microphone_settings),
-                            onAction = onOpenMicrophoneSettings,
-                            descriptionTag = "microphone_permission_hint",
-                            actionTag = "microphone_settings_button",
+                if (permissionItems.isNotEmpty() && !permissionsHidden) {
+                    item(key = "permission_card") {
+                        CompactPermissionCard(
+                            items = permissionItems,
+                            expanded = permissionCardExpanded,
+                            onToggle = { permissionCardExpanded = !permissionCardExpanded },
+                            onHideForDay = {
+                                permissionCardExpanded = false
+                                onHidePermissionsForDay()
+                            },
+                            modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.xs),
                         )
                     }
                 }
 
+                if (missedReminders.isNotEmpty()) {
+                    item(key = "missed_block") {
+                        MissedBlock(
+                            reminders = missedReminders,
+                            expanded = missedExpanded,
+                            zone = zone,
+                            timeFormat = timeFormat,
+                            today = today,
+                            nowMillis = nowMillis,
+                            onToggle = { missedExpanded = !missedExpanded },
+                            onComplete = { reminder -> onCompleteClick(reminder) },
+                            onDelete = { reminder -> deleteReminderSoft(reminder) },
+                            modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.xs),
+                        )
+                    }
+                }
                 item(key = "day_header") {
                     Column(
                         modifier = Modifier
@@ -458,13 +582,24 @@ fun ReminderListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("day_status"),
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        TaskSegmentControl(
-                            selected = segment,
-                            activeCount = activeCount,
-                            completedCount = completedCount,
-                            onSelect = { segmentName = it.name },
-                        )
+                        Spacer(modifier = Modifier.height(PomniSpacing.md))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                        ) {
+                            TaskSegmentControl(
+                                selected = segment,
+                                activeCount = activeCount,
+                                completedCount = completedCount,
+                                onSelect = { segmentName = it.name },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterCircleButton(
+                                badgeCount = filterBadgeCount,
+                                onClick = { filterSheetOpen = true },
+                            )
+                        }
                         if (dayAllDone) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
@@ -508,7 +643,7 @@ fun ReminderListScreen(
                         }
                     } else {
                         item(key = "empty_state") {
-                            EmptyDayState(onAddClick = onAddClick)
+                            EmptyDayState()
                         }
                     }
                 } else {
@@ -545,7 +680,15 @@ fun ReminderListScreen(
                                         subtaskProgressById = subtaskProgressById,
                                         savedResultIds = savedResultIds,
                                         onCompleteClick = onCompleteClick,
-                                        onReminderClick = { reminder -> onReminderClick(reminder.id) },
+                                        onRestoreSaved = { reminder -> viewModel.restoreLatestVersion(reminder.id) },
+                                        onLongClick = { reminder ->
+                                            onDismissCardLongPressHint()
+                                            quickMenuReminderId = reminder.id
+                                        },
+                                        // Выполненные не редактируются: тап открывает форму только для активных.
+                                        onReminderClick = { reminder ->
+                                            if (!reminder.isCompleted) onReminderClick(reminder.id)
+                                        },
                                     )
                                 }
                                 is TaskTimelineItem.Gap -> item(
@@ -579,61 +722,102 @@ fun ReminderListScreen(
                         ),
                     ),
             )
-            // FAB-кнопки внутри того же Box, что и плашка отмены: плашка рисуется после них
-            // и поэтому оказывается поверх микрофона и «+», а не под ними.
-            Row(
+            // Одна кнопка создания: обычный тап — новое напоминание, долгое нажатие — голос.
+            // Кнопка в том же Box, что и плашка отмены: плашка рисуется после и оказывается поверх.
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(end = PomniSpacing.lg, bottom = PomniSpacing.lg)
+                    .size(56.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .combinedClickable(
+                        onClick = { onAddClick(selectedDay) },
+                        onLongClick = onMicClick,
+                        onLongClickLabel = stringResource(R.string.mic_content_description),
+                    )
+                    .testTag("fab_add"),
+                contentAlignment = Alignment.Center,
             ) {
-                FloatingActionButton(
-                    onClick = onMicClick,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("mic_button"),
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    if (voiceState.isRecognizing) {
-                        RecordingWaves(
-                            modifier = Modifier.testTag("mic_progress"),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mic),
-                            contentDescription = stringResource(R.string.mic_content_description),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                FloatingActionButton(
-                    onClick = onAddClick,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .testTag("fab_add"),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) {
+                if (voiceState.isRecognizing) {
+                    RecordingWaves(
+                        modifier = Modifier.testTag("mic_progress"),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
                     Text(
                         text = stringResource(R.string.add_symbol),
                         style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
+                }
+            }
+            if (showAddLongPressHint || showCardLongPressHint) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = PomniSpacing.lg, bottom = 84.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
+                ) {
+                    if (showCardLongPressHint) {
+                        Text(
+                            text = stringResource(R.string.hint_card_long_press),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.inverseSurface)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("card_long_press_hint"),
+                        )
+                    }
+                    if (showAddLongPressHint) {
+                        Text(
+                            text = stringResource(R.string.hint_add_long_press),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.inverseSurface)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("add_long_press_hint"),
+                        )
+                    }
                 }
             }
             val pendingUndo = undoCancel
             if (pendingUndo != null) {
                 UndoCancelSnackbar(
                     token = pendingUndo.second,
+                    message = stringResource(R.string.version_cancel_snackbar),
+                    actionLabel = stringResource(R.string.version_undo_action),
                     onUndo = {
                         viewModel.restoreLatestVersion(pendingUndo.first)
                         undoCancel = null
                     },
                     onTimeout = {
                         if (undoCancel == pendingUndo) undoCancel = null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                )
+            }
+            val pendingDeleteUndo = undoDelete
+            if (pendingDeleteUndo != null) {
+                UndoCancelSnackbar(
+                    token = pendingDeleteUndo.second,
+                    message = stringResource(R.string.deleted_snackbar),
+                    actionLabel = stringResource(R.string.deleted_undo),
+                    testTag = "undo_delete_snackbar",
+                    onUndo = {
+                        viewModel.restoreDeletedReminder(pendingDeleteUndo.first)
+                        undoDelete = null
+                    },
+                    onTimeout = {
+                        if (undoDelete == pendingDeleteUndo) undoDelete = null
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -665,7 +849,7 @@ fun ReminderListScreen(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    if (state.filter.selectedTopicIds.isNotEmpty() || state.filter.selectedUrgencies.isNotEmpty()) {
+                    if (state.filter.isActive) {
                         TextButton(
                             onClick = viewModel::clearFilters,
                             modifier = Modifier.testTag("filter_reset"),
@@ -697,6 +881,39 @@ fun ReminderListScreen(
                             modifier = Modifier.testTag("filter_urgency_${urgency.name.lowercase()}"),
                         )
                     }
+                }
+                Text(
+                    text = stringResource(R.string.filters_overrides_section),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = state.filter.onlyWithAlarm,
+                        onClick = viewModel::toggleAlarmFilter,
+                        label = { Text(stringResource(R.string.filters_alarm_option)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.testTag("filter_alarm"),
+                    )
+                    FilterChip(
+                        selected = state.filter.onlyWithPhotoConfirmation,
+                        onClick = viewModel::togglePhotoConfirmationFilter,
+                        label = { Text(stringResource(R.string.filters_photo_option)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.testTag("filter_photo"),
+                    )
                 }
                 Text(
                     text = stringResource(R.string.filters_topics_section),
@@ -771,6 +988,7 @@ fun ReminderListScreen(
             topic = primaryTopic,
             iconStore = iconStore,
             timeFormat = timeFormat,
+            allowSkipPhoto = reminder?.urgency == Urgency.URGENT && reminder.requirePhotoConfirmation,
             onDismiss = {
                 photoPickerReminderId = NO_REMINDER_ID
                 photoPickerMarkSubtasks = false
@@ -835,10 +1053,513 @@ fun ReminderListScreen(
             },
         )
     }
+
+    val customRescheduleReminder = customRescheduleReminderId
+        .takeIf { it != NO_REMINDER_ID }
+        ?.let { id -> state.active.firstOrNull { it.id == id } }
+    if (customRescheduleReminderId != NO_REMINDER_ID && customRescheduleReminder != null) {
+        if (customRescheduleDateEpoch == Long.MIN_VALUE) {
+            val existingDate = Instant.ofEpochMilli(customRescheduleReminder.dueAtUtc)
+                .atZone(zone)
+                .toLocalDate()
+            PomniDatePickerDialog(
+                initialDate = if (existingDate.isBefore(today)) today else existingDate,
+                today = today,
+                allowPastDates = false,
+                onSelect = { date -> customRescheduleDateEpoch = date.toEpochDay() },
+                onDismiss = { customRescheduleReminderId = NO_REMINDER_ID },
+            )
+        } else {
+            val date = LocalDate.ofEpochDay(customRescheduleDateEpoch)
+            val existingTime = Instant.ofEpochMilli(customRescheduleReminder.dueAtUtc)
+                .atZone(zone)
+                .toLocalTime()
+            PomniTimePickerSheet(
+                date = date,
+                initialHour = existingTime.hour,
+                initialMinute = existingTime.minute,
+                timeFormat = timeFormat,
+                onConfirm = { hour, minute ->
+                    viewModel.reschedule(
+                        customRescheduleReminder.id,
+                        dueAtMillis(date, java.time.LocalTime.of(hour, minute), zone),
+                    )
+                    customRescheduleReminderId = NO_REMINDER_ID
+                    customRescheduleDateEpoch = Long.MIN_VALUE
+                },
+                onDismiss = {
+                    customRescheduleReminderId = NO_REMINDER_ID
+                    customRescheduleDateEpoch = Long.MIN_VALUE
+                },
+            )
+        }
+    }
+
+    val quickReminder = quickMenuReminderId
+        .takeIf { it != NO_REMINDER_ID }
+        ?.let { id -> state.active.firstOrNull { it.id == id } }
+    if (quickMenuReminderId != NO_REMINDER_ID && quickReminder != null) {
+        ModalBottomSheet(
+            onDismissRequest = { quickMenuReminderId = NO_REMINDER_ID },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PomniSpacing.lg)
+                    .padding(bottom = PomniSpacing.xl)
+                    .testTag("quick_menu"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = PomniSpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                    )
+                }
+                val quickTopics = quickReminder.resolvedTopicIds.mapNotNull { topicById[it] }
+                val quickPrimaryTopic = quickTopics.firstOrNull()
+                val quickTileContainer = if (quickPrimaryTopic != null) {
+                    TopicColors.container(quickPrimaryTopic.colorKey)
+                } else {
+                    UrgencyColors.container(quickReminder.urgency)
+                }
+                val quickAccent = if (quickPrimaryTopic != null) {
+                    TopicColors.accent(quickPrimaryTopic.colorKey)
+                } else {
+                    UrgencyColors.accent(quickReminder.urgency)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PomniSpacing.xs, vertical = PomniSpacing.xs)
+                        .testTag("quick_menu_header"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(quickTileContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (quickPrimaryTopic != null) {
+                            TopicAvatar(
+                                iconKey = quickPrimaryTopic.iconKey,
+                                colorKey = quickPrimaryTopic.colorKey,
+                                customIconPath = quickPrimaryTopic.customIconPath,
+                                iconStore = iconStore,
+                                size = 34.dp,
+                                showBackground = false,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_tasks),
+                                contentDescription = null,
+                                tint = quickAccent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = quickReminder.text,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                        ) {
+                            val urgencyDesc = stringResource(
+                                R.string.tasks_priority_content_description,
+                                stringResource(urgencyLabelRes(quickReminder.urgency)),
+                            )
+                            PriorityBars(
+                                urgency = quickReminder.urgency,
+                                modifier = Modifier.semantics { contentDescription = urgencyDesc },
+                            )
+                            quickTopics.forEach { topic ->
+                                TimelineTopicChip(topic = topic, muted = false)
+                            }
+                        }
+                    }
+                }
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_fullscreen,
+                    label = stringResource(R.string.quick_menu_details),
+                    tag = "quick_menu_details",
+                    onClick = {
+                        quickMenuReminderId = NO_REMINDER_ID
+                        onReminderClick(quickReminder.id)
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_check,
+                    label = stringResource(R.string.quick_menu_complete),
+                    tag = "quick_menu_complete",
+                    onClick = {
+                        quickMenuReminderId = NO_REMINDER_ID
+                        onCompleteClick(quickReminder)
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_repeat,
+                    label = stringResource(R.string.quick_menu_reschedule),
+                    tag = "quick_menu_reschedule",
+                    onClick = {
+                        quickMenuReminderId = NO_REMINDER_ID
+                        rescheduleReminderId = quickReminder.id
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_edit,
+                    label = stringResource(R.string.quick_menu_edit),
+                    tag = "quick_menu_edit",
+                    onClick = {
+                        quickMenuReminderId = NO_REMINDER_ID
+                        onReminderClick(quickReminder.id)
+                    },
+                )
+                QuickMenuRow(
+                    iconRes = R.drawable.ic_delete,
+                    label = stringResource(R.string.quick_menu_delete),
+                    tag = "quick_menu_delete",
+                    danger = true,
+                    onClick = {
+                        quickMenuReminderId = NO_REMINDER_ID
+                        deleteReminderSoft(quickReminder)
+                    },
+                )
+            }
+        }
+    }
+
+    val rescheduleReminder = rescheduleReminderId
+        .takeIf { it != NO_REMINDER_ID }
+        ?.let { id -> state.active.firstOrNull { it.id == id } }
+    if (rescheduleReminderId != NO_REMINDER_ID && rescheduleReminder != null) {
+        ModalBottomSheet(
+            onDismissRequest = { rescheduleReminderId = NO_REMINDER_ID },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PomniSpacing.lg)
+                    .padding(bottom = PomniSpacing.xl)
+                    .testTag("reschedule_sheet"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = PomniSpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.reschedule_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = PomniSpacing.sm, vertical = PomniSpacing.xs),
+                )
+                Text(
+                    text = rescheduleReminder.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = PomniSpacing.sm).padding(bottom = PomniSpacing.xs),
+                )
+                RescheduleRow(
+                    label = stringResource(R.string.reschedule_in_hour),
+                    tag = "reschedule_in_hour",
+                    onClick = {
+                        rescheduleReminderId = NO_REMINDER_ID
+                        viewModel.reschedule(rescheduleReminder.id, nowMillis + 60L * 60L * 1000L)
+                    },
+                )
+                RescheduleRow(
+                    label = stringResource(R.string.reschedule_evening),
+                    tag = "reschedule_evening",
+                    onClick = {
+                        rescheduleReminderId = NO_REMINDER_ID
+                        viewModel.reschedule(
+                            rescheduleReminder.id,
+                            scheduleEvening(today, nowMillis, zone),
+                        )
+                    },
+                )
+                RescheduleRow(
+                    label = stringResource(R.string.reschedule_tomorrow),
+                    tag = "reschedule_tomorrow",
+                    onClick = {
+                        rescheduleReminderId = NO_REMINDER_ID
+                        viewModel.reschedule(rescheduleReminder.id, scheduleTomorrow(today, zone))
+                    },
+                )
+                RescheduleRow(
+                    label = stringResource(R.string.reschedule_pick_datetime),
+                    tag = "reschedule_pick_datetime",
+                    onClick = {
+                        rescheduleReminderId = NO_REMINDER_ID
+                        customRescheduleReminderId = rescheduleReminder.id
+                        customRescheduleDateEpoch = Long.MIN_VALUE
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun EmptyDayState(onAddClick: () -> Unit) {
+private fun MissedBlock(
+    reminders: List<Reminder>,
+    expanded: Boolean,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    today: LocalDate,
+    nowMillis: Long,
+    onToggle: () -> Unit,
+    onComplete: (Reminder) -> Unit,
+    onDelete: (Reminder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val toggleDescription = stringResource(R.string.missed_toggle)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .testTag("missed_block"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(onClick = onToggle)
+                .semantics { contentDescription = toggleDescription }
+                .padding(start = PomniSpacing.md, end = PomniSpacing.sm)
+                .testTag("missed_block_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(UrgencyColors.container(Urgency.URGENT)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_clock),
+                    contentDescription = null,
+                    tint = UrgencyColors.content(Urgency.URGENT),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.missed_block_title, reminders.size),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_up),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(if (expanded) 180f else 0f),
+            )
+        }
+        if (expanded) {
+            reminders.forEach { reminder ->
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PomniSpacing.md, vertical = PomniSpacing.sm)
+                        .testTag("missed_item_${reminder.id}"),
+                    verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
+                ) {
+                    Text(
+                        text = reminder.text,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.missed_at, missedTimeLabel(reminder.dueAtUtc, zone, timeFormat, today)),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = PomniSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = { onComplete(reminder) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("missed_complete_${reminder.id}"),
+                            shape = RoundedCornerShape(percent = 50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.quick_menu_complete),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Button(
+                            onClick = { onDelete(reminder) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("missed_delete_${reminder.id}"),
+                            shape = RoundedCornerShape(percent = 50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.quick_menu_delete),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun missedTimeLabel(
+    dueAtUtc: Long,
+    zone: ZoneId,
+    timeFormat: TimeFormat,
+    today: LocalDate,
+): String {
+    val zoned = Instant.ofEpochMilli(dueAtUtc).atZone(zone)
+    val date = zoned.toLocalDate()
+    val time = formatClockTime(zoned.hour, zoned.minute, timeFormat)
+    return when (date) {
+        today -> stringResource(R.string.missed_today, time)
+        today.minusDays(1) -> stringResource(R.string.missed_yesterday, time)
+        else -> "${date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT))}, $time"
+    }
+}
+
+@Composable
+private fun QuickMenuRow(
+    @DrawableRes iconRes: Int,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+    danger: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = PomniSpacing.sm)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(21.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun RescheduleRow(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = PomniSpacing.sm)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+private fun scheduleEvening(today: LocalDate, nowMillis: Long, zone: ZoneId): Long {
+    val todayEvening = today.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+    val date = if (todayEvening > nowMillis) today else today.plusDays(1)
+    return date.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+}
+
+private fun scheduleTomorrow(today: LocalDate, zone: ZoneId): Long =
+    today.plusDays(1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+
+@Composable
+private fun EmptyDayState() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -859,18 +1580,6 @@ private fun EmptyDayState(onAddClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = onAddClick,
-            modifier = Modifier.testTag("empty_day_add"),
-            shape = RoundedCornerShape(percent = 50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        ) {
-            Text(stringResource(R.string.tasks_add_button), style = MaterialTheme.typography.labelLarge)
-        }
     }
 }
 
@@ -895,6 +1604,8 @@ internal fun TaskDateStrip(
     today: LocalDate,
     selectedDay: LocalDate,
     dayInfo: Map<LocalDate, DayTaskInfo>,
+    expanded: Boolean = false,
+    onToggleExpanded: () -> Unit = {},
     onDayClick: (LocalDate) -> Unit,
 ) {
     val todayWeekStart = remember(today) {
@@ -919,13 +1630,48 @@ internal fun TaskDateStrip(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("date_strip"),
+            .testTag("date_strip")
+            // Тянем вниз по полосе дат, чтобы раскрыть календарь. Слушаем Initial-проход,
+            // чтобы жест не забирал вертикальный скролл списка LazyColumn.
+            .pointerInput(expanded) {
+                if (expanded) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDy = 0f
+                    var totalDx = 0f
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val delta = change.positionChange()
+                        totalDy += delta.y
+                        totalDx += delta.x
+                        if (!dragging) {
+                            // Начинаем вертикальное перетягивание только если жест явно вертикальный:
+                            // горизонтальный свайп дней остаётся за HorizontalPager.
+                            if (totalDy > viewConfiguration.touchSlop && totalDy > kotlin.math.abs(totalDx)) {
+                                dragging = true
+                            }
+                        }
+                        if (dragging) {
+                            change.consume()
+                            if (totalDy > 72.dp.toPx()) {
+                                onToggleExpanded()
+                                break
+                            }
+                        }
+                    }
+                }
+            },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(32.dp)
+                .clickable(onClick = onToggleExpanded)
                 .padding(horizontal = 20.dp)
-                .padding(top = 4.dp, bottom = 2.dp),
+                .testTag("date_month_toggle"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -935,6 +1681,15 @@ internal fun TaskDateStrip(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("date_month_label"),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_up),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .size(16.dp)
+                    .rotate(if (expanded) 0f else 180f),
             )
             if (pagerState.currentPage != WEEK_PAGE_CENTER) {
                 Text(
@@ -953,6 +1708,73 @@ internal fun TaskDateStrip(
                 )
             }
         }
+        androidx.compose.animation.AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(tween(220)) + expandVertically(tween(260), expandFrom = Alignment.Top)) togetherWith
+                    (fadeOut(tween(160)) + shrinkVertically(tween(220), shrinkTowards = Alignment.Top)) using
+                    SizeTransform(clip = false)
+            },
+            label = "date_calendar_expand",
+        ) { animatedExpanded ->
+        if (animatedExpanded) {
+            val month = YearMonth.from(monthDate)
+            val gridStart = month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val gridEnd = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+            val weeks = generateSequence(gridStart) { it.plusWeeks(1) }
+                .takeWhile { !it.isAfter(gridEnd) }
+                .toList()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .testTag("date_month_grid"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    for (dow in 1..7) {
+                        Text(
+                            text = stringResource(dayLabelRes(DayOfWeek.of(dow))).lowercase(Locale.forLanguageTag("ru")),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 2.dp),
+                        )
+                    }
+                }
+                weeks.forEach { weekStart ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        for (offset in 0..6) {
+                            val day = weekStart.plusDays(offset.toLong())
+                            MonthDayCell(
+                                day = day,
+                                inMonth = YearMonth.from(day) == month,
+                                today = today,
+                                selectedDay = selectedDay,
+                                info = dayInfo[day],
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDayClick(day) },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+        // Немного меньший touch slop для полосы дней: свайп недель срабатывает легче.
+        val baseViewConfiguration = LocalViewConfiguration.current
+        val dateStripViewConfiguration = remember(baseViewConfiguration) {
+            object : ViewConfiguration by baseViewConfiguration {
+                override val touchSlop: Float = baseViewConfiguration.touchSlop * 0.6f
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalViewConfiguration provides dateStripViewConfiguration,
+        ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
@@ -979,6 +1801,72 @@ internal fun TaskDateStrip(
                         modifier = Modifier.weight(1f),
                         onClick = { onDayClick(day) },
                     )
+                }
+            }
+        }
+        }
+        }
+        }
+    }
+}
+
+@Composable
+private fun MonthDayCell(
+    day: LocalDate,
+    inMonth: Boolean,
+    today: LocalDate,
+    selectedDay: LocalDate,
+    info: DayTaskInfo?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val isSelected = day == selectedDay
+    val isToday = day == today
+    val shape = RoundedCornerShape(12.dp)
+    val contentColor = when {
+        isSelected -> MaterialTheme.colorScheme.onPrimary
+        !inMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val dayTag = DateTimeFormatter.BASIC_ISO_DATE.format(day)
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(shape)
+            .then(
+                when {
+                    isSelected -> Modifier.background(MaterialTheme.colorScheme.primary)
+                    isToday -> Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+                    else -> Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .testTag("date_month_day_$dayTag"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = day.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                maxLines = 1,
+            )
+            val dotCount = minOf(3, info?.totalCount ?: 0)
+            if (dotCount > 0) {
+                val dotColor = when {
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                    info?.allCompleted == true -> MaterialTheme.colorScheme.outline
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(dotCount) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
                 }
             }
         }
@@ -1078,6 +1966,7 @@ private fun TaskSegmentControl(
     activeCount: Int,
     completedCount: Int,
     onSelect: (TaskSegment) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val options = listOf(
         Triple(TaskSegment.ACTIVE, stringResource(R.string.tasks_segment_active), activeCount),
@@ -1085,13 +1974,11 @@ private fun TaskSegmentControl(
         Triple(TaskSegment.ALL, stringResource(R.string.tasks_segment_all), activeCount + completedCount),
     )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .height(44.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .horizontalScroll(rememberScrollState())
-            .padding(4.dp)
+            .padding(PomniSpacing.xs)
             .testTag("task_segment"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1100,11 +1987,12 @@ private fun TaskSegmentControl(
             val text = if (isSelected) "$label · $count" else label
             Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                     .clickable { onSelect(value) }
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = PomniSpacing.xs)
                     .testTag("segment_${value.name.lowercase()}"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1119,7 +2007,169 @@ private fun TaskSegmentControl(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterCircleButton(
+    badgeCount: Int,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.size(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .shadow(1.dp, CircleShape)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(onClick = onClick)
+                .testTag("filter_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_filter),
+                contentDescription = stringResource(R.string.filters_title),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (badgeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .testTag("filter_badge"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badgeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+    }
+}
+
+internal data class PermissionCardItem(
+    @DrawableRes val iconRes: Int,
+    val title: String,
+    val description: String,
+    val actionLabel: String,
+    val actionTag: String,
+    val onAction: () -> Unit,
+)
+
+@Composable
+private fun CompactPermissionCard(
+    items: List<PermissionCardItem>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onHideForDay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .testTag("permission_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(start = PomniSpacing.md, end = PomniSpacing.xs)
+                .testTag("permission_card_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(UrgencyColors.container(Urgency.IMPORTANT)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_notification),
+                    contentDescription = null,
+                    tint = UrgencyColors.content(Urgency.IMPORTANT),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.permissions_need_setup, items.size),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = PomniSpacing.sm),
+            )
+            Icon(
+                painter = painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_right),
+                contentDescription = stringResource(R.string.permissions_need_setup, items.size),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (expanded) {
+            items.forEach { item ->
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PomniSpacing.md, vertical = PomniSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = item.onAction,
+                        modifier = Modifier.testTag(item.actionTag),
+                    ) {
+                        Text(item.actionLabel, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            TextButton(
+                onClick = onHideForDay,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("permission_hide_for_day"),
+            ) {
+                Text(
+                    text = stringResource(R.string.permissions_hide_for_day),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1170,15 +2220,11 @@ internal fun PermissionBanner(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag(descriptionTag),
                 )
             }
@@ -1414,6 +2460,35 @@ private fun PriorityBars(
 }
 
 @Composable
+private fun TimelineWarningChip(
+    text: String,
+    @DrawableRes leadingIconRes: Int,
+) {
+    val container = UrgencyColors.container(Urgency.IMPORTANT)
+    val content = UrgencyColors.content(Urgency.IMPORTANT)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(container)
+            .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painter = painterResource(leadingIconRes),
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+        )
+    }
+}
+
+@Composable
 internal fun RecordingWaves(modifier: Modifier = Modifier, color: Color) {
     val transition = rememberInfiniteTransition(label = "recording_waves")
     Row(
@@ -1478,6 +2553,8 @@ private fun TaskTimelineGroupRow(
     subtaskProgressById: Map<Long, SubtaskProgress>,
     savedResultIds: Set<Long> = emptySet(),
     onCompleteClick: (Reminder) -> Unit,
+    onRestoreSaved: (Reminder) -> Unit = {},
+    onLongClick: (Reminder) -> Unit = {},
     onReminderClick: (Reminder) -> Unit,
 ) {
     val timeLabel = remember(group.hour, group.minute, timeFormat) {
@@ -1550,6 +2627,8 @@ private fun TaskTimelineGroupRow(
                     hasSavedResult = reminder.id in savedResultIds,
                     timeText = timeLabel,
                     onCompleteClick = { onCompleteClick(reminder) },
+                    onRestoreSaved = { onRestoreSaved(reminder) },
+                    onLongClick = { onLongClick(reminder) },
                     onClick = { onReminderClick(reminder) },
                     modifier = Modifier.weight(1f),
                 )
@@ -1669,6 +2748,8 @@ private fun TimelineTaskCard(
     timeText: String,
     hasSavedResult: Boolean = false,
     onCompleteClick: () -> Unit,
+    onRestoreSaved: () -> Unit = {},
+    onLongClick: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1708,13 +2789,16 @@ private fun TimelineTaskCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("reminder_item_${reminder.id}")
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (!completed) onLongClick else null,
+            ),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1772,17 +2856,39 @@ private fun TimelineTaskCard(
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("timeline_subtitle_${reminder.id}"),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("timeline_subtitle_${reminder.id}"),
+                        )
+                        if (reminder.alarmEnabled) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_bell),
+                                contentDescription = stringResource(R.string.alarm_label),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                        if (reminder.requirePhotoConfirmation) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = stringResource(R.string.calendar_detail_need_photo),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                     FlowRow(
                         modifier = Modifier.padding(top = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1790,9 +2896,6 @@ private fun TimelineTaskCard(
                     ) {
                         topics.forEach { topic ->
                             TimelineTopicChip(topic = topic, muted = completed)
-                        }
-                        if (!completed && hasSavedResult) {
-                            TimelineSavedResultChip()
                         }
                         if (subtaskProgress != null) {
                             TimelineMetaChip(
@@ -1808,49 +2911,72 @@ private fun TimelineTaskCard(
                         if (!completed && reminder.urgency != Urgency.NORMAL) {
                             TimelineUrgencyChip(reminder.urgency)
                         }
-                        if (reminder.alarmEnabled) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_bell),
-                                contentDescription = stringResource(R.string.alarm_label),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                        if (completed) {
+                            TimelineMetaChip(
+                                text = stringResource(R.string.completed_mark),
+                                leadingIconRes = R.drawable.ic_check_circle,
                             )
                         }
-                        if (reminder.requirePhotoConfirmation) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_camera),
-                                contentDescription = stringResource(R.string.calendar_detail_need_photo),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                        if (completed && reminder.requirePhotoConfirmation &&
+                            reminder.resolvedCompletionPhotoPaths.isEmpty()
+                        ) {
+                            TimelineWarningChip(
+                                text = stringResource(R.string.no_photo_confirmation_mark),
+                                leadingIconRes = R.drawable.ic_camera,
                             )
                         }
                     }
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (!completed) {
-                        val priorityDescription = stringResource(
-                            R.string.tasks_priority_content_description,
-                            urgencyLabel,
-                        )
-                        PriorityBars(
-                            urgency = reminder.urgency,
-                            modifier = Modifier.semantics {
-                                contentDescription = priorityDescription
-                            },
+                    if (!completed && hasSavedResult) {
+                        SavedResultStrip(
+                            onClick = onRestoreSaved,
+                            modifier = Modifier.testTag("timeline_saved_result_${reminder.id}"),
                         )
                     }
-                    CompleteCircleButton(
-                        reminderId = reminder.id,
-                        completed = completed,
-                        busy = busy,
-                        onClick = onCompleteClick,
-                    )
                 }
+                CompleteCircleButton(
+                    reminderId = reminder.id,
+                    completed = completed,
+                    busy = busy,
+                    onClick = onCompleteClick,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SavedResultStrip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_camera),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = stringResource(R.string.saved_result_strip),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.saved_result_return),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -1883,9 +3009,12 @@ private fun TimelineSavedResultChip() {
 @Composable
 private fun UndoCancelSnackbar(
     token: Int,
+    message: String,
+    actionLabel: String,
     onUndo: () -> Unit,
     onTimeout: () -> Unit,
     modifier: Modifier = Modifier,
+    testTag: String = "undo_cancel_snackbar",
 ) {
     val progress = remember(token) { Animatable(1f) }
     LaunchedEffect(token) {
@@ -1901,7 +3030,7 @@ private fun UndoCancelSnackbar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.primary)
-            .testTag("undo_cancel_snackbar"),
+            .testTag(testTag),
     ) {
         Row(
             modifier = Modifier
@@ -1911,7 +3040,7 @@ private fun UndoCancelSnackbar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.version_cancel_snackbar),
+                text = message,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.weight(1f),
@@ -1926,7 +3055,7 @@ private fun UndoCancelSnackbar(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.version_undo_action),
+                    text = actionLabel,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onPrimary,
                 )

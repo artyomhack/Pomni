@@ -75,3 +75,10 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
         )
     }
 }
+
+val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Мягкое удаление: NULL — обычное напоминание, время — лежит в корзине архива.
+        db.execSQL("ALTER TABLE reminders ADD COLUMN deletedAtUtc INTEGER")
+    }
+}

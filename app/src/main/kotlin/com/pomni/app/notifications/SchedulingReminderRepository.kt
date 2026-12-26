@@ -8,6 +8,7 @@ import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.Urgency
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.DayOfWeek
 
 class SchedulingReminderRepository(
@@ -60,7 +61,7 @@ class SchedulingReminderRepository(
 
     override suspend fun updateReminder(reminder: Reminder) {
         delegate.updateReminder(reminder)
-        scheduler.schedule(reminder)
+        if (reminder.deletedAtUtc == null) scheduler.schedule(reminder) else scheduler.cancel(reminder.id)
     }
 
     override suspend fun completeReminder(id: Long, photoPaths: List<String>): Boolean {
@@ -87,6 +88,38 @@ class SchedulingReminderRepository(
     override suspend fun deleteReminder(id: Long) {
         delegate.deleteReminder(id)
         scheduler.cancel(id)
+    }
+
+    override suspend fun softDeleteReminder(id: Long) {
+        delegate.softDeleteReminder(id)
+        scheduler.cancel(id)
+    }
+
+    override fun observeDeleted(): Flow<List<Reminder>> = delegate.observeDeleted()
+
+    override suspend fun restoreDeletedReminder(id: Long) {
+        delegate.restoreDeletedReminder(id)
+        delegate.getReminder(id)?.takeIf { !it.isCompleted && it.deletedAtUtc == null }?.let(scheduler::schedule)
+    }
+
+    override suspend fun deleteReminderPermanently(id: Long) {
+        delegate.deleteReminderPermanently(id)
+        scheduler.cancel(id)
+    }
+
+    override suspend fun clearDeletedReminders(): Int {
+        val ids = delegate.observeDeleted().first().map { it.id }
+        val removed = delegate.clearDeletedReminders()
+        ids.forEach(scheduler::cancel)
+        return removed
+    }
+
+    override suspend fun purgeExpiredDeleted(retentionDays: Int, nowMillis: Long): Int {
+        val cutoff = nowMillis - retentionDays.coerceAtLeast(1) * 24L * 60L * 60L * 1000L
+        val ids = delegate.observeDeleted().first().filter { (it.deletedAtUtc ?: Long.MAX_VALUE) < cutoff }.map { it.id }
+        val removed = delegate.purgeExpiredDeleted(retentionDays, nowMillis)
+        ids.forEach(scheduler::cancel)
+        return removed
     }
 
     override suspend fun getVersions(reminderId: Long): List<CompletionVersion> =

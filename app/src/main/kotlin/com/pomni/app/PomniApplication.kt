@@ -17,8 +17,10 @@ import com.pomni.app.data.db.MIGRATION_3_4
 import com.pomni.app.data.db.MIGRATION_4_5
 import com.pomni.app.data.db.MIGRATION_5_6
 import com.pomni.app.data.db.MIGRATION_6_7
+import com.pomni.app.data.db.MIGRATION_7_8
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
+import com.pomni.app.notifications.MissedSummaryScheduler
 import com.pomni.app.notifications.ReminderAlarmHandler
 import com.pomni.app.notifications.ReminderNotifier
 import com.pomni.app.notifications.ReminderRescheduler
@@ -101,6 +103,9 @@ class AppContainer(application: Application) {
     val reminderRescheduler: ReminderRescheduler =
         ReminderRescheduler(localRepository, scheduler, clock, zone)
 
+    val missedSummaryScheduler: MissedSummaryScheduler =
+        MissedSummaryScheduler(application, settings, clock, zone)
+
     val backupManager: BackupManager = BackupManager(
         context = application,
         database = database,
@@ -134,6 +139,10 @@ class AppContainer(application: Application) {
             photoStore.deleteEmptyPhotos()
         } catch (_: Exception) {
         }
+        try {
+            localRepository.purgeExpiredDeleted(settings.trashRetentionDays.value, clock.millis())
+        } catch (_: Exception) {
+        }
         update(0.55f)
         try {
             reminderRescheduler.rescheduleAll()
@@ -164,5 +173,5 @@ class AppContainer(application: Application) {
 /** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
 internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
     Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
         .build()

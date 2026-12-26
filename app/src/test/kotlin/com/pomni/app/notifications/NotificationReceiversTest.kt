@@ -112,8 +112,12 @@ class NotificationReceiversTest {
 
         BootCompletedReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
 
-        awaitUntil { shadowAlarmManager.scheduledAlarms.isEmpty() }
-        assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
+        // Будильник просроченного напоминания снят; сводка о пропущенных планируется отдельно.
+        fun reminderAlarms() = shadowAlarmManager.scheduledAlarms.filter {
+            shadowOf(it.operation).savedIntent.action != ACTION_MISSED_SUMMARY
+        }
+        awaitUntil { reminderAlarms().isEmpty() }
+        assertTrue(reminderAlarms().isEmpty())
     }
 
     @Test

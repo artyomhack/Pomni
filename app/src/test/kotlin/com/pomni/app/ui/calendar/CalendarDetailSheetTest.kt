@@ -94,6 +94,7 @@ class CalendarDetailSheetTest {
         val photo2 = createPhoto(1L, 102L)
         var edited = false
         var deleted = false
+        var returnedToActive = false
         var savedPhoto: String? = null
         val reminder = Reminder(
             id = 1L,
@@ -126,6 +127,7 @@ class CalendarDetailSheetTest {
                     onComplete = {},
                     onSavePhoto = { path -> savedPhoto = path; true },
                     onDismiss = {},
+                    onReturnToActive = { returnedToActive = true },
                 )
             }
         }
@@ -149,16 +151,15 @@ class CalendarDetailSheetTest {
         composeRule.onNodeWithTag("calendar_photo_save_result").assertExists()
         composeRule.onNodeWithTag("calendar_detail_complete").assertDoesNotExist()
 
-        scrollSheetBy(-2000f)
-        composeRule.onNodeWithTag("calendar_detail_edit").performClick()
-        composeRule.waitForIdle()
-        assertTrue(edited)
+        // У выполненного нет редактирования и удаления — только возврат в активные.
+        composeRule.onNodeWithTag("calendar_detail_edit").assertDoesNotExist()
+        composeRule.onNodeWithTag("calendar_detail_delete").assertDoesNotExist()
+        assertTrue(!edited)
+        assertTrue(!deleted)
 
-        composeRule.onNodeWithTag("calendar_detail_delete").performClick()
+        composeRule.onNodeWithTag("calendar_detail_return_active").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("calendar_detail_delete_confirm").performClick()
-        composeRule.waitForIdle()
-        assertTrue(deleted)
+        assertTrue(returnedToActive)
     }
 
     @Test

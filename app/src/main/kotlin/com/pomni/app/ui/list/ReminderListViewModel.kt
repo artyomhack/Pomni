@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.pomni.app.data.DescriptionCodec
 import com.pomni.app.data.PhotoRequiredException
 import com.pomni.app.data.ReminderRepository
+import com.pomni.app.data.db.Reminder
 import com.pomni.app.data.db.Urgency
 import com.pomni.app.data.decodeReminderDescription
 import com.pomni.app.data.markAllChecklistItems
@@ -18,6 +19,10 @@ import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 
 class ReminderListViewModel(private val repository: ReminderRepository) : ViewModel() {
+    /** Корзина архива: мягко удалённые напоминания. */
+    val deleted: StateFlow<List<Reminder>> = repository.observeDeleted()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
 
     private val showCompleted = MutableStateFlow(false)
     private val filter = MutableStateFlow(ReminderFilterState())
@@ -70,6 +75,16 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
                 current.selectedUrgencies + urgency
             }
             current.copy(selectedUrgencies = urgencies)
+        }
+    }
+
+    fun toggleAlarmFilter() {
+        filter.value = filter.value.let { it.copy(onlyWithAlarm = !it.onlyWithAlarm) }
+    }
+
+    fun togglePhotoConfirmationFilter() {
+        filter.value = filter.value.let {
+            it.copy(onlyWithPhotoConfirmation = !it.onlyWithPhotoConfirmation)
         }
     }
 
@@ -128,6 +143,31 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
     }
 
     /** Отменяет отмену: возвращает текущую сохранённую версию как выполнено. */
+    fun softDeleteReminder(id: Long) {
+        viewModelScope.launch { repository.softDeleteReminder(id) }
+    }
+
+    fun restoreDeletedReminder(id: Long) {
+        viewModelScope.launch { repository.restoreDeletedReminder(id) }
+    }
+
+    fun deleteReminderPermanently(id: Long) {
+        viewModelScope.launch { repository.deleteReminderPermanently(id) }
+    }
+
+    fun clearDeletedReminders() {
+        viewModelScope.launch { repository.clearDeletedReminders() }
+    }
+
+    /** Быстрый перенос активного напоминания на новое время. */
+    fun reschedule(id: Long, newDueAtUtc: Long) {
+        viewModelScope.launch {
+            val reminder = repository.getReminder(id) ?: return@launch
+            if (reminder.isCompleted) return@launch
+            repository.updateReminder(reminder.copy(dueAtUtc = newDueAtUtc))
+        }
+    }
+
     fun restoreLatestVersion(reminderId: Long) {
         viewModelScope.launch {
             repository.restoreLatestVersion(reminderId)

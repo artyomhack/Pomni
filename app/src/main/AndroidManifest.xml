@@ -45,6 +45,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notifications.MissedSummaryReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".notifications.BootCompletedReceiver"
             android:exported="false">
             <intent-filter>

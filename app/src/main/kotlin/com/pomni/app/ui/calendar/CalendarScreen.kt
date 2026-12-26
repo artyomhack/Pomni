@@ -68,10 +68,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -79,6 +82,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -469,13 +473,11 @@ fun CalendarScreen(
                     }
                 },
                 onDelete = {
-                    decodeReminderDescription(reminder)
-                        .filterIsInstance<DescriptionBlock.VoiceNote>()
-                        .forEach { voiceNoteStore.delete(it.relativePath) }
-                    reminder.resolvedCompletionPhotoPaths.forEach { photoStore.delete(it) }
-                    viewModel.deleteReminder(reminderId)
+                    // Мягкое удаление: файлы и версии сохраняются для восстановления из корзины.
+                    viewModel.softDeleteReminder(reminderId)
                     detailReminderId = NO_REMINDER_ID
                 },
+                onReturnToActive = { viewModel.setCompleted(reminderId, false) },
                 onSavePhoto = { path ->
                     withContext(Dispatchers.IO) { photoStore.saveToGallery(path) }
                 },
@@ -509,6 +511,7 @@ fun CalendarScreen(
             topic = pickerTopic,
             iconStore = iconStore,
             timeFormat = timeFormat,
+            allowSkipPhoto = pickerReminder?.urgency == Urgency.URGENT && pickerReminder.requirePhotoConfirmation,
             onDismiss = {
                 photoPickerReminderId = NO_REMINDER_ID
                 photoPickerMarkSubtasks = false
@@ -719,6 +722,20 @@ private fun CalendarItem(
                 topics.forEach { topic ->
                     TopicChip(topic = topic, iconStore = iconStore)
                 }
+                StatusPill(
+                    text = stringResource(R.string.completed_mark),
+                    emphasized = false,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (reminder.requirePhotoConfirmation && photoPaths.isEmpty()) {
+                    StatusPill(
+                        text = stringResource(R.string.no_photo_confirmation_mark),
+                        emphasized = false,
+                        containerColor = UrgencyColors.container(Urgency.IMPORTANT),
+                        contentColor = UrgencyColors.content(Urgency.IMPORTANT),
+                    )
+                }
             }
             val subtaskItems = remember(reminder.description, reminder.descriptionVoicePath) {
                 decodeReminderDescription(reminder).filterIsInstance<DescriptionBlock.ChecklistItem>()
@@ -766,7 +783,8 @@ private fun CalendarItem(
                     placeholder = {
                         Text(
                             text = stringResource(R.string.comment_field_placeholder),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            fontStyle = FontStyle.Italic,
                         )
                     },
                     minLines = 2,
@@ -874,6 +892,7 @@ internal fun CalendarDetailSheet(
     onComplete: () -> Unit,
     onSavePhoto: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
+    onReturnToActive: () -> Unit = {},
     versions: List<CompletionVersion> = emptyList(),
     onRestoreVersion: (Long) -> Unit = {},
     onDeleteVersion: (Long) -> Unit = {},
@@ -891,6 +910,7 @@ internal fun CalendarDetailSheet(
         }
     }
     val photoPaths = reminder.resolvedCompletionPhotoPaths
+    val showNoPhotoWarning = isCompleted && reminder.requirePhotoConfirmation && photoPaths.isEmpty()
     val timeMillis = if (isCompleted) completionTime(reminder) else reminder.dueAtUtc
     val timeZoned = remember(timeMillis, zone) { Instant.ofEpochMilli(timeMillis).atZone(zone) }
     val timeText = remember(timeMillis, zone, timeFormat) {
@@ -943,6 +963,8 @@ internal fun CalendarDetailSheet(
     val closeScope = rememberCoroutineScope()
     val contentScrollState = rememberScrollState()
     val commentScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     fun requestClose() {
         if (closing) return
         closing = true
@@ -1023,6 +1045,7 @@ internal fun CalendarDetailSheet(
                         ) {
                             Row(
                                 modifier = Modifier
+                                    .shadow(1.dp, RoundedCornerShape(percent = 50))
                                     .clip(RoundedCornerShape(percent = 50))
                                     .background(MaterialTheme.colorScheme.surface)
                                     .padding(horizontal = 16.dp, vertical = 11.dp)
@@ -1043,11 +1066,39 @@ internal fun CalendarDetailSheet(
                                     modifier = Modifier.testTag("calendar_detail_status_text"),
                                 )
                             }
-                            Spacer(modifier = Modifier.weight(1f))
+                            if (showNoPhotoWarning) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(UrgencyColors.container(Urgency.IMPORTANT))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("calendar_detail_no_photo_mark"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_camera),
+                                        contentDescription = null,
+                                        tint = UrgencyColors.content(Urgency.IMPORTANT),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.no_photo_confirmation_mark),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                        color = UrgencyColors.content(Urgency.IMPORTANT),
+                                        maxLines = 2,
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                             IconButton(
                                 onClick = { requestClose() },
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .shadow(1.dp, CircleShape)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surface)
                                     .testTag("calendar_detail_close"),
@@ -1123,8 +1174,6 @@ internal fun CalendarDetailSheet(
                                         text = relativeLabel,
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
                                         color = MaterialTheme.colorScheme.onPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(percent = 50))
                                             .background(MaterialTheme.colorScheme.primary)
@@ -1132,25 +1181,28 @@ internal fun CalendarDetailSheet(
                                             .testTag("calendar_detail_relative"),
                                     )
                                 }
-                                DetailCircleButton(
-                                    iconRes = R.drawable.ic_edit,
-                                    contentDescription = stringResource(R.string.calendar_detail_edit),
-                                    onClick = onEdit,
-                                    modifier = Modifier.testTag("calendar_detail_edit"),
-                                )
-                                DetailCircleButton(
-                                    iconRes = R.drawable.ic_delete,
-                                    contentDescription = stringResource(R.string.calendar_detail_delete),
-                                    onClick = { showDeleteConfirm = true },
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.testTag("calendar_detail_delete"),
-                                )
+                                if (!isCompleted) {
+                                    DetailCircleButton(
+                                        iconRes = R.drawable.ic_edit,
+                                        contentDescription = stringResource(R.string.calendar_detail_edit),
+                                        onClick = onEdit,
+                                        modifier = Modifier.testTag("calendar_detail_edit"),
+                                    )
+                                    DetailCircleButton(
+                                        iconRes = R.drawable.ic_delete,
+                                        contentDescription = stringResource(R.string.calendar_detail_delete),
+                                        onClick = { showDeleteConfirm = true },
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("calendar_detail_delete"),
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(24.dp))
 
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .shadow(1.dp, RoundedCornerShape(28.dp))
                                     .clip(RoundedCornerShape(28.dp))
                                     .background(MaterialTheme.colorScheme.surface)
                                     .padding(20.dp),
@@ -1297,9 +1349,15 @@ internal fun CalendarDetailSheet(
                                     var commentText by rememberSaveable(reminder.id) {
                                         mutableStateOf(savedComment)
                                     }
+                                    var justSaved by rememberSaveable(reminder.id) {
+                                        mutableStateOf(false)
+                                    }
                                     TextField(
                                         value = commentText,
-                                        onValueChange = { commentText = it },
+                                        onValueChange = {
+                                            commentText = it
+                                            justSaved = false
+                                        },
                                         placeholder = {
                                             Text(
                                                 text = stringResource(R.string.comment_field_placeholder),
@@ -1323,7 +1381,13 @@ internal fun CalendarDetailSheet(
                                             .testTag("calendar_detail_comment"),
                                     )
                                     Button(
-                                        onClick = { onSaveComment(commentText) },
+                                        onClick = {
+                                            onSaveComment(commentText)
+                                            justSaved = true
+                                            // Сохранение завершает ввод: снимаем фокус и убираем клавиатуру.
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                        },
                                         enabled = commentText.trim() != savedComment.trim(),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1340,6 +1404,27 @@ internal fun CalendarDetailSheet(
                                             text = stringResource(R.string.comment_save),
                                             style = MaterialTheme.typography.labelLarge,
                                         )
+                                    }
+                                    if (justSaved && commentText.trim() == savedComment.trim()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("calendar_detail_comment_saved"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_check),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.comment_saved),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1364,6 +1449,39 @@ internal fun CalendarDetailSheet(
                                 requirePhoto = reminder.requirePhotoConfirmation,
                                 onComplete = onComplete,
                             )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Button(
+                                    onClick = onReturnToActive,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
+                                        .testTag("calendar_detail_return_active"),
+                                    shape = RoundedCornerShape(percent = 50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_repeat),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.calendar_detail_return_active),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                     }
@@ -1488,6 +1606,7 @@ private fun VersionHistorySection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(22.dp))
                 .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -1630,6 +1749,7 @@ private fun VersionHistoryCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(1.dp, shape)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .then(
@@ -1730,6 +1850,7 @@ private fun ClearHistoryRow(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(1.dp, shape)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
@@ -1741,6 +1862,7 @@ private fun ClearHistoryRow(onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .shadow(1.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
@@ -1864,6 +1986,7 @@ private fun VersionDetailView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .shadow(1.dp, RoundedCornerShape(24.dp))
                         .clip(RoundedCornerShape(24.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 18.dp, vertical = 26.dp)
@@ -1928,6 +2051,7 @@ private fun VersionDetailView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .shadow(1.dp, RoundedCornerShape(22.dp))
                     .clip(RoundedCornerShape(22.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(horizontal = 14.dp, vertical = 13.dp)
@@ -2205,6 +2329,7 @@ private fun DetailCircleButton(
     Box(
         modifier = modifier
             .size(48.dp)
+            .shadow(1.dp, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick),
@@ -2227,6 +2352,7 @@ private fun DetailSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surface)
             .padding(20.dp),

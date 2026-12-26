@@ -47,6 +47,22 @@ interface ReminderRepository {
 
     suspend fun deleteReminder(id: Long)
 
+    /** Мягкое удаление: напоминание уходит в корзину архива и может быть восстановлено. */
+    suspend fun softDeleteReminder(id: Long)
+
+    fun observeDeleted(): Flow<List<Reminder>>
+
+    suspend fun restoreDeletedReminder(id: Long)
+
+    /** Полное удаление из корзины (или активного) вместе с версиями и файлами. */
+    suspend fun deleteReminderPermanently(id: Long)
+
+    /** Очищает корзину целиком; возвращает число удалённых. */
+    suspend fun clearDeletedReminders(): Int
+
+    /** Удаляет из корзины записи старше retentionDays дней; возвращает число удалённых. */
+    suspend fun purgeExpiredDeleted(retentionDays: Int, nowMillis: Long): Int
+
     /** История результатов выполнения по всем напоминаниям (для чипа «Есть результат» и шторки деталей). */
     fun observeAllVersions(): Flow<List<CompletionVersion>>
 

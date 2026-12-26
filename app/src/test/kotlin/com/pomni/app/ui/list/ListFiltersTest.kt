@@ -169,4 +169,30 @@ class ListFiltersTest {
         assertEquals(1, completedOnDayCount(items, LocalDate.of(2026, 12, 18), zone))
         assertEquals(0, completedOnDayCount(items, LocalDate.of(2026, 12, 20), zone))
     }
+
+    @Test
+    fun `alarm and photo confirmation override filters`() {
+        val alarmOnly = reminder(1).copy(alarmEnabled = true)
+        val photoOnly = reminder(2).copy(requirePhotoConfirmation = true)
+        val both = reminder(3).copy(alarmEnabled = true, requirePhotoConfirmation = true)
+        val plain = reminder(4)
+        val items = listOf(alarmOnly, photoOnly, both, plain)
+
+        assertEquals(
+            listOf(1L, 3L),
+            filterReminders(items, ReminderFilterState(onlyWithAlarm = true), zone).map { it.id },
+        )
+        assertEquals(
+            listOf(2L, 3L),
+            filterReminders(items, ReminderFilterState(onlyWithPhotoConfirmation = true), zone).map { it.id },
+        )
+        assertEquals(
+            listOf(3L),
+            filterReminders(
+                items,
+                ReminderFilterState(onlyWithAlarm = true, onlyWithPhotoConfirmation = true),
+                zone,
+            ).map { it.id },
+        )
+    }
 }

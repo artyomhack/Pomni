@@ -85,7 +85,7 @@ class LocalReminderRepository(
         require(normalized.size <= MAX_COMPLETION_PHOTOS) {
             "Too many completion photos: ${normalized.size}"
         }
-        if (current.requirePhotoConfirmation && normalized.isEmpty()) {
+        if (current.requirePhotoConfirmation && normalized.isEmpty() && current.urgency != Urgency.URGENT) {
             throw PhotoRequiredException("Photo confirmation is required to complete reminder $id")
         }
         val completedAt = clock.millis()
@@ -154,6 +154,39 @@ class LocalReminderRepository(
         versionDao.deleteByReminderId(id)
         reminderDao.deleteById(id)
         cleanupUnreferencedFiles(candidateFiles)
+    }
+
+    override suspend fun softDeleteReminder(id: Long) {
+        val current = reminderDao.getById(id) ?: return
+        if (current.deletedAtUtc != null) return
+        reminderDao.update(current.copy(deletedAtUtc = clock.millis()))
+    }
+
+    override fun observeDeleted(): kotlinx.coroutines.flow.Flow<List<Reminder>> = reminderDao.observeDeleted()
+
+    override suspend fun restoreDeletedReminder(id: Long) {
+        val current = reminderDao.getById(id) ?: return
+        if (current.deletedAtUtc == null) return
+        reminderDao.update(current.copy(deletedAtUtc = null))
+    }
+
+    override suspend fun deleteReminderPermanently(id: Long) = deleteReminder(id)
+
+    override suspend fun clearDeletedReminders(): Int {
+        val deleted = reminderDao.getDeleted()
+        deleted.forEach { deleteReminder(it.id) }
+        return deleted.size
+    }
+
+    override suspend fun purgeExpiredDeleted(retentionDays: Int, nowMillis: Long): Int {
+        val cutoff = nowMillis - retentionDays.coerceAtLeast(1) * DAY_MS
+        val expired = reminderDao.getDeleted().filter { (it.deletedAtUtc ?: Long.MAX_VALUE) < cutoff }
+        expired.forEach { deleteReminder(it.id) }
+        return expired.size
+    }
+
+    private companion object {
+        const val DAY_MS = 24L * 60L * 60L * 1000L
     }
 
     override suspend fun getVersions(reminderId: Long): List<CompletionVersion> =

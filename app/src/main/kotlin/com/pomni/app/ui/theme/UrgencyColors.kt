@@ -16,19 +16,19 @@ object UrgencyColors {
     /** Светлые палитры (стандартная и светлая): цвета меток общие. */
     fun spec(urgency: Urgency): UrgencyColorSpec = when (urgency) {
         Urgency.NORMAL -> UrgencyColorSpec(
-            accent = Color(0xFF1E4A8C),
-            container = Color(0xFFDCE6F7),
-            content = Color(0xFF1E4A8C),
+            accent = Color(0xFF5B7180),
+            container = Color(0xFFE2E8EB),
+            content = Color(0xFF5B7180),
         )
         Urgency.IMPORTANT -> UrgencyColorSpec(
-            accent = Color(0xFF7A5408),
-            container = Color(0xFFF4E8C4),
-            content = Color(0xFF7A5408),
+            accent = Color(0xFF846B3F),
+            container = Color(0xFFF1E6CE),
+            content = Color(0xFF846B3F),
         )
         Urgency.URGENT -> UrgencyColorSpec(
-            accent = Color(0xFF8C1E1E),
-            container = Color(0xFFF4D2D2),
-            content = Color(0xFF8C1E1E),
+            accent = Color(0xFF985B4A),
+            container = Color(0xFFF2DED6),
+            content = Color(0xFF985B4A),
         )
     }
 

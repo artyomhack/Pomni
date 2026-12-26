@@ -260,7 +260,7 @@
     <string name="feedback_send_action">Отправить отзыв через Gmail</string>
     <string name="feedback_email_subject">Pomni — отзыв</string>
     <string name="feedback_email_body">Версия приложения: %1$s\nУстройство: %2$s %3$s\nAndroid: %4$s\n\nОпишите проблему или пожелание:\n</string>
-    <string name="feedback_email_address">xakimullin2@gmail.com</string>
+    <string name="feedback_email_address">pomnisupport@gmail.com</string>
     <string name="feedback_email_chooser">Отправить отзыв через…</string>
     <string name="feedback_email_unavailable">На устройстве не найдено приложения почты</string>
     <string name="settings_about_section">О приложении</string>

@@ -2162,14 +2162,15 @@ private fun CompactPermissionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 56.dp)
                 .clickable(onClick = onToggle)
-                .padding(start = PomniSpacing.md, end = PomniSpacing.xs)
+                .padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.sm)
                 .testTag("permission_card_toggle"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(UrgencyColors.container(Urgency.IMPORTANT)),
                 contentAlignment = Alignment.Center,
@@ -2183,11 +2184,11 @@ private fun CompactPermissionCard(
             }
             Text(
                 text = stringResource(R.string.permissions_need_setup, items.size),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = PomniSpacing.sm),
+                    .padding(start = PomniSpacing.md),
             )
             Icon(
                 painter = painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_right),
@@ -2199,26 +2200,30 @@ private fun CompactPermissionCard(
         if (expanded) {
             items.forEach { item ->
                 HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                    modifier = Modifier.padding(horizontal = PomniSpacing.lg),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = PomniSpacing.md, vertical = PomniSpacing.sm),
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = item.description,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -2226,23 +2231,24 @@ private fun CompactPermissionCard(
                         onClick = item.onAction,
                         modifier = Modifier.testTag(item.actionTag),
                     ) {
-                        Text(item.actionLabel, style = MaterialTheme.typography.labelMedium)
+                        Text(item.actionLabel, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
                     }
                 }
             }
             HorizontalDivider(
-                modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                modifier = Modifier.padding(horizontal = PomniSpacing.lg),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             TextButton(
                 onClick = onHideForDay,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("permission_hide_for_day"),
             ) {
                 Text(
                     text = stringResource(R.string.permissions_hide_for_day),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

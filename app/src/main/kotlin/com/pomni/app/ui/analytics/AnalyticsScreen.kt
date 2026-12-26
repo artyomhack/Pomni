@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -121,6 +125,9 @@ fun AnalyticsScreen(
         if (focusedTopicId == null) allCompletions else allCompletions.filter { it.topicId == focusedTopicId }
     }
     val heatColors = analyticsHeatColors()
+    // Состояние горизонтальной ленты активности живёт на уровне экрана, а не элемента LazyColumn:
+    // при прокрутке вниз карточка выпадает из композиции, и её позиция не должна сбрасываться.
+    val heatmapScrollState = rememberScrollState()
     val barColor = analyticsBarColor()
     val selectedDate = selectedDayEpoch.takeIf { it != Long.MIN_VALUE }?.let(LocalDate::ofEpochDay)
     val periodRange: Pair<LocalDate, LocalDate>? = if (
@@ -329,6 +336,7 @@ fun AnalyticsScreen(
                                 heatmap = yearHeatmap,
                                 selectedDate = selectedDate,
                                 heatColors = heatColors,
+                                scrollState = heatmapScrollState,
                                 onSelectDate = { selectedDayEpoch = it.toEpochDay() },
                             )
                         }
@@ -521,11 +529,14 @@ private fun YearHeatmapCard(
     heatmap: YearHeatmap,
     selectedDate: LocalDate?,
     heatColors: List<Color>,
+    scrollState: ScrollState,
     onSelectDate: (LocalDate) -> Unit,
 ) {
-    val scrollState = rememberScrollState()
-    LaunchedEffect(heatmap.weeks.size, heatmap.year, scrollState.maxValue) {
-        if (scrollState.maxValue > 0) scrollState.scrollTo(scrollState.maxValue)
+    // Прокручиваем к актуальным неделям один раз при смене года/размере ленты,
+    // а не при каждом возврате карточки в композицию — иначе лента дёргается.
+    LaunchedEffect(heatmap.year, heatmap.weeks.size) {
+        snapshotFlow { scrollState.maxValue }.filter { it > 0 }.first()
+        scrollState.scrollTo(scrollState.maxValue)
     }
     AnalyticsCard(modifier = Modifier.testTag("analytics_heatmap_card")) {
         CardHeader(

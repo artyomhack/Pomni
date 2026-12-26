@@ -1,5 +1,14 @@
 package com.pomni.app.ui.analytics
 
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.gestures.detectTapGestures
+
 import java.time.temporal.ChronoUnit
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.IconButton
@@ -568,48 +577,70 @@ private fun YearHeatmapCard(
                     }
                 }
             }
-            Row(
+            // Одна Canvas-лента вместо сотен Box-ячеек: при возврате карточки в LazyColumn
+            // нет повторного создания 370+ composable-узлов и микрофриза при прокрутке вверх.
+            val textMeasurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val unselectedBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            val selectedBorder = MaterialTheme.colorScheme.primary
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(scrollState),
             ) {
-                heatmap.weeks.forEach { week ->
-                    Column(
-                        modifier = Modifier.width(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = week.monthLabel.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.height(18.dp),
-                        )
-                        week.days.forEach { day ->
-                            if (day == null) {
-                                Spacer(modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.height(3.dp))
-                            } else {
+                Canvas(
+                    modifier = Modifier
+                        .width((heatmap.weeks.size * 24).dp)
+                        .height(179.dp)
+                        .testTag("heatmap_canvas")
+                        .pointerInput(heatmap.weeks) {
+                            val weekWidthPx = 24.dp.toPx()
+                            val headerPx = 18.dp.toPx()
+                            val stepPx = 23.dp.toPx()
+                            detectTapGestures { pos ->
+                                val weekIndex = (pos.x / weekWidthPx).toInt()
+                                val row = ((pos.y - headerPx) / stepPx).toInt()
+                                val day = heatmap.weeks.getOrNull(weekIndex)?.days?.getOrNull(row)
+                                if (day != null) onSelectDate(day.date)
+                            }
+                        },
+                ) {
+                    val weekWidthPx = 24.dp.toPx()
+                    val headerPx = 18.dp.toPx()
+                    val cellPx = 20.dp.toPx()
+                    val stepPx = 23.dp.toPx()
+                    val xPad = (weekWidthPx - cellPx) / 2f
+                    val corner = CornerRadius(5.dp.toPx())
+                    heatmap.weeks.forEachIndexed { weekIndex, week ->
+                        val x = weekIndex * weekWidthPx
+                        week.monthLabel?.let { label ->
+                            drawText(
+                                textMeasurer = textMeasurer,
+                                text = label,
+                                topLeft = Offset(x, 0f),
+                                style = labelStyle,
+                            )
+                        }
+                        week.days.forEachIndexed { rowIndex, day ->
+                            if (day != null) {
+                                val y = headerPx + rowIndex * stepPx
                                 val level = heatLevel(day.count)
                                 val selected = day.date == selectedDate
-                                Box(
-                                    modifier = Modifier
-                                        .padding(bottom = 3.dp)
-                                        .size(20.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(heatColors[level])
-                                        .border(
-                                            width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                            },
-                                            shape = RoundedCornerShape(5.dp),
-                                        )
-                                        .clickable { onSelectDate(day.date) }
-                                        .testTag("heatmap_cell_${day.date}"),
+                                drawRoundRect(
+                                    color = heatColors[level],
+                                    topLeft = Offset(x + xPad, y),
+                                    size = Size(cellPx, cellPx),
+                                    cornerRadius = corner,
+                                )
+                                drawRoundRect(
+                                    color = if (selected) selectedBorder else unselectedBorder,
+                                    topLeft = Offset(x + xPad, y),
+                                    size = Size(cellPx, cellPx),
+                                    cornerRadius = corner,
+                                    style = Stroke(width = if (selected) 2.dp.toPx() else 1.dp.toPx()),
                                 )
                             }
                         }

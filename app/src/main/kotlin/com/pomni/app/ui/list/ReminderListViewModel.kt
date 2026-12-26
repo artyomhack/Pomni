@@ -49,6 +49,11 @@ class ReminderListViewModel(private val repository: ReminderRepository) : ViewMo
     }
 
     fun toggleDay(day: LocalDate) {
+        selectDay(day)
+    }
+
+    /** Единственный источник выбранной даты для полосы дней, календаря и списка. */
+    fun selectDay(day: LocalDate) {
         filter.value = filter.value.copy(selectedDay = day)
     }
 

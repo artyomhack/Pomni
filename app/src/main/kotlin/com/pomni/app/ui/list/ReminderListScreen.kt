@@ -525,7 +525,7 @@ fun ReminderListScreen(
                         expanded = calendarExpanded,
                         onToggleExpanded = { calendarExpanded = !calendarExpanded },
                         onDayClick = { day ->
-                            viewModel.toggleDay(day)
+                            viewModel.selectDay(day)
                             calendarExpanded = false
                         },
                     )
@@ -1624,7 +1624,12 @@ internal fun TaskDateStrip(
     } else {
         visibleWeekStart
     }
-    val monthLabel = monthDate
+    // В раскрытом виде месяц можно листать отдельно; при сворачивании он снова
+    // синхронизируется с выбранным днём/видимой неделей.
+    var expandedMonth by remember(expanded, selectedDay, today) {
+        mutableStateOf(YearMonth.from(monthDate))
+    }
+    val monthLabel = (if (expanded) expandedMonth.atDay(1) else monthDate)
         .format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")))
         .replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
     Column(
@@ -1668,9 +1673,9 @@ internal fun TaskDateStrip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                .height(48.dp)
                 .clickable(onClick = onToggleExpanded)
-                .padding(horizontal = 20.dp)
+                .padding(start = 20.dp, end = 8.dp)
                 .testTag("date_month_toggle"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1682,15 +1687,46 @@ internal fun TaskDateStrip(
                     .weight(1f)
                     .testTag("date_month_label"),
             )
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_up),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(16.dp)
-                    .rotate(if (expanded) 0f else 180f),
-            )
+            if (expanded) {
+                IconButton(
+                    onClick = { expandedMonth = expandedMonth.minusMonths(1) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("date_month_prev"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = stringResource(R.string.calendar_prev_month),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(180f),
+                    )
+                }
+                IconButton(
+                    onClick = { expandedMonth = expandedMonth.plusMonths(1) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("date_month_next"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = stringResource(R.string.calendar_next_month),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_up),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(16.dp)
+                        .rotate(180f),
+                )
+            }
             if (pagerState.currentPage != WEEK_PAGE_CENTER) {
                 Text(
                     text = stringResource(R.string.calendar_today),
@@ -1718,7 +1754,7 @@ internal fun TaskDateStrip(
             label = "date_calendar_expand",
         ) { animatedExpanded ->
         if (animatedExpanded) {
-            val month = YearMonth.from(monthDate)
+            val month = expandedMonth
             val gridStart = month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val gridEnd = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
             val weeks = generateSequence(gridStart) { it.plusWeeks(1) }

@@ -539,4 +539,7 @@
     <string name="analytics_bucket_day_name">день</string>
     <string name="analytics_bucket_evening_name">вечер</string>
     <string name="analytics_bucket_range">%1$s %2$s–%3$s</string>
+    <string name="settings_privacy_policy_action">Политика конфиденциальности</string>
+    <string name="settings_app_page_action">Страница приложения и релизы</string>
+    <string name="settings_link_unavailable">Не удалось открыть ссылку</string>
 </resources>

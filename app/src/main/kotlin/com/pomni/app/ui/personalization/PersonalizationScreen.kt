@@ -1,5 +1,6 @@
 package com.pomni.app.ui.personalization
 
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -544,6 +545,17 @@ fun PersonalizationScreen(
                                 modifier = Modifier.testTag("app_version"),
                             )
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        AboutLinkRow(
+                            label = stringResource(R.string.settings_privacy_policy_action),
+                            tag = "about_privacy_policy",
+                            onClick = { openExternalUrl(context, PRIVACY_POLICY_URL) },
+                        )
+                        AboutLinkRow(
+                            label = stringResource(R.string.settings_app_page_action),
+                            tag = "about_app_page",
+                            onClick = { openExternalUrl(context, APP_PAGE_URL) },
+                        )
                     }
                 }
             }
@@ -661,6 +673,48 @@ private fun personalizationAdvanceLabel(minutes: Int): String =
     } else {
         stringResource(R.string.advance_interval_minutes, minutes)
     }
+
+private const val PRIVACY_POLICY_URL = "https://artyomhack.github.io/Pomni/privacy.html"
+private const val APP_PAGE_URL = "https://artyomhack.github.io/Pomni/"
+
+private fun openExternalUrl(context: android.content.Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, R.string.settings_link_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
 
 @Composable
 private fun SettingsSection(

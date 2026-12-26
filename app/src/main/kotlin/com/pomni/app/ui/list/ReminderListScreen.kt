@@ -122,6 +122,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -714,6 +716,10 @@ fun ReminderListScreen(
                                             quickMenuReminderId = reminder.id
                                         },
                                         onReminderClick = { reminder -> onReminderClick(reminder.id) },
+                                        onRescheduleClick = { reminder -> rescheduleReminderId = reminder.id },
+                                        onEditClick = { reminder -> onEditClick(reminder.id) },
+                                        onDeleteClick = { reminder -> deleteReminderSoft(reminder) },
+                                        onReturnActive = { reminder -> viewModel.setCompleted(reminder.id, false) },
                                     )
                                 }
                                 is TaskTimelineItem.Gap -> item(
@@ -2695,6 +2701,10 @@ private fun TaskTimelineGroupRow(
     onRestoreSaved: (Reminder) -> Unit = {},
     onLongClick: (Reminder) -> Unit = {},
     onReminderClick: (Reminder) -> Unit,
+    onRescheduleClick: (Reminder) -> Unit = {},
+    onEditClick: (Reminder) -> Unit = {},
+    onDeleteClick: (Reminder) -> Unit = {},
+    onReturnActive: (Reminder) -> Unit = {},
 ) {
     val timeLabel = remember(group.hour, group.minute, timeFormat) {
         formatClockTime(group.hour, group.minute, timeFormat)
@@ -2769,6 +2779,10 @@ private fun TaskTimelineGroupRow(
                     onRestoreSaved = { onRestoreSaved(reminder) },
                     onLongClick = { onLongClick(reminder) },
                     onClick = { onReminderClick(reminder) },
+                    onRescheduleClick = { onRescheduleClick(reminder) },
+                    onEditClick = { onEditClick(reminder) },
+                    onDeleteClick = { onDeleteClick(reminder) },
+                    onReturnActive = { onReturnActive(reminder) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -2889,6 +2903,10 @@ private fun TimelineTaskCard(
     onCompleteClick: () -> Unit,
     onRestoreSaved: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    onRescheduleClick: () -> Unit = {},
+    onEditClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
+    onReturnActive: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2923,6 +2941,11 @@ private fun TimelineTaskCard(
         if (!descriptionPreview.isNullOrBlank()) add(descriptionPreview)
     }.joinToString(" · ")
     val urgencyLabel = stringResource(urgencyLabelRes(reminder.urgency))
+    val completeLabel = stringResource(R.string.quick_menu_complete)
+    val rescheduleLabel = stringResource(R.string.quick_menu_reschedule)
+    val editLabel = stringResource(R.string.quick_menu_edit)
+    val deleteLabel = stringResource(R.string.quick_menu_delete)
+    val returnActiveLabel = stringResource(R.string.quick_menu_return_active)
 
     Card(
         modifier = modifier
@@ -2933,7 +2956,26 @@ private fun TimelineTaskCard(
                 onLongClick = onLongClick,
                 onClickLabel = stringResource(R.string.view_open_action),
                 onLongClickLabel = stringResource(R.string.quick_actions_label),
-            ),
+            )
+            .semantics {
+                customActions = if (completed) {
+                    listOf(
+                        CustomAccessibilityAction(
+                            label = returnActiveLabel,
+                        ) {
+                            onReturnActive()
+                            true
+                        },
+                    )
+                } else {
+                    listOf(
+                        CustomAccessibilityAction(label = completeLabel) { onCompleteClick(); true },
+                        CustomAccessibilityAction(label = rescheduleLabel) { onRescheduleClick(); true },
+                        CustomAccessibilityAction(label = editLabel) { onEditClick(); true },
+                        CustomAccessibilityAction(label = deleteLabel) { onDeleteClick(); true },
+                    )
+                }
+            },
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,

@@ -3095,14 +3095,9 @@ private fun SavedResultStrip(
         )
         Text(
             text = stringResource(R.string.saved_result_strip),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = stringResource(R.string.saved_result_return),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

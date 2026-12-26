@@ -428,7 +428,7 @@
     <string name="calendar_detail_complete_with_photo">Выполнить с фото</string>
     <string name="calendar_detail_need_photo">Нужно фото</string>
     <string name="saved_result_chip">Есть результат</string>
-    <string name="saved_result_strip">Есть сохранённый результат</string>
+    <string name="saved_result_strip">Есть старый результат</string>
     <string name="saved_result_return">Вернуть</string>
     <string name="quick_menu_details">Подробнее</string>
     <string name="quick_menu_complete">Выполнить</string>

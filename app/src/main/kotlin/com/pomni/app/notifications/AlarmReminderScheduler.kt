@@ -20,13 +20,15 @@ class AlarmReminderScheduler(
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     override fun schedule(reminder: Reminder) {
-        if (reminder.isCompleted || reminder.deletedAtUtc != null) {
+        val now = nowProvider()
+        // Прошедшие напоминания не ставим в будильник: иначе AlarmManager срабатывает
+        // сразу и редактирование старой задачи без переноса даты даёт уведомление сегодня.
+        if (reminder.isCompleted || reminder.deletedAtUtc != null || reminder.dueAtUtc <= now) {
             cancel(reminder.id)
             return
         }
         scheduleAlarm(reminder.dueAtUtc, pendingIntentFor(reminder.id))
         cancelAdvanceAlarms(reminder.id)
-        val now = nowProvider()
         advanceMinutesProvider(reminder)
             .filter { it in AppSettings.ADVANCE_REMINDER_OPTIONS }
             .distinct()

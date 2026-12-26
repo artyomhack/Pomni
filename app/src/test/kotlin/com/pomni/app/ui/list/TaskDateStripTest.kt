@@ -228,4 +228,26 @@ class TaskDateStripTest {
         composeRule.onNodeWithTag("date_strip_pager").assertExists()
         composeRule.onNodeWithTag("date_month_grid").assertDoesNotExist()
     }
+
+    @Test
+    fun `selected day from another month moves date strip to its week`() {
+        var selected by mutableStateOf(today)
+        composeRule.setContent {
+            PomniTheme {
+                TaskDateStrip(
+                    today = today,
+                    selectedDay = selected,
+                    dayInfo = emptyMap(),
+                    onDayClick = { selected = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_strip_day_20270115").assertDoesNotExist()
+
+        selected = LocalDate.of(2027, 1, 15)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("date_strip_day_20270115").assertExists()
+    }
 }

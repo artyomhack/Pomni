@@ -866,11 +866,6 @@ fun ReminderEditScreen(
                         )
                     }
                 }
-                Text(
-                    text = advanceSummaryText(currentSelection),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 TextButton(
                     onClick = {
                         viewModel.onAdvanceReminderMinutesReset()

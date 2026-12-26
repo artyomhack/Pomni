@@ -1710,12 +1710,19 @@ internal fun TaskDateStrip(
     val todayWeekStart = remember(today) {
         today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
-    val initialPage = remember(today, selectedDay) {
+    val selectedPage = remember(today, selectedDay) {
         val selectedWeek = selectedDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val offset = ChronoUnit.WEEKS.between(todayWeekStart, selectedWeek).toInt()
         (WEEK_PAGE_CENTER + offset).coerceIn(0, WEEK_PAGE_COUNT - 1)
     }
-    val pagerState = rememberPagerState(initialPage = initialPage) { WEEK_PAGE_COUNT }
+    val pagerState = rememberPagerState(initialPage = selectedPage) { WEEK_PAGE_COUNT }
+    // Выбранный день мог прийти из раскрытого календаря другого месяца — переводим полосу
+    // на его неделю, чтобы выбранная дата не оставалась за пределами видимой полосы.
+    LaunchedEffect(selectedPage) {
+        if (pagerState.currentPage != selectedPage) {
+            pagerState.scrollToPage(selectedPage)
+        }
+    }
     val scope = rememberCoroutineScope()
     val visibleWeekStart = todayWeekStart.plusWeeks((pagerState.currentPage - WEEK_PAGE_CENTER).toLong())
     val monthDate = if (selectedDay in visibleWeekStart..visibleWeekStart.plusDays(6)) {

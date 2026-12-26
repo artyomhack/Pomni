@@ -332,12 +332,6 @@ fun PersonalizationScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = personalizationAdvanceSummary(defaultAdvanceMinutes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("advance_default_summary"),
-                            )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -667,13 +661,6 @@ private fun personalizationAdvanceLabel(minutes: Int): String =
     } else {
         stringResource(R.string.advance_interval_minutes, minutes)
     }
-
-@Composable
-private fun personalizationAdvanceSummary(minutes: List<Int>): String {
-    if (minutes.isEmpty()) return stringResource(R.string.advance_off)
-    val labels = minutes.sortedDescending().map { personalizationAdvanceLabel(it) }
-    return stringResource(R.string.advance_summary, labels.joinToString(" и за "))
-}
 
 @Composable
 private fun SettingsSection(

@@ -27,7 +27,7 @@ class AlarmReminderSchedulerTest {
         alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         shadowAlarmManager = shadowOf(alarmManager)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        scheduler = AlarmReminderScheduler(context)
+        scheduler = AlarmReminderScheduler(context, nowProvider = { 0L })
     }
 
     private fun reminder(
@@ -172,6 +172,18 @@ class AlarmReminderSchedulerTest {
         assertEquals(2, shadowAlarmManager.scheduledAlarms.size)
 
         warningScheduler.cancel(10L)
+
+        assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    fun `past due reminder does not schedule an immediate alarm`() {
+        val pastScheduler = AlarmReminderScheduler(
+            context = ApplicationProvider.getApplicationContext(),
+            nowProvider = { 10_000L },
+        )
+
+        pastScheduler.schedule(reminder(id = 11L, dueAtUtc = 5_000L))
 
         assertTrue(shadowAlarmManager.scheduledAlarms.isEmpty())
     }

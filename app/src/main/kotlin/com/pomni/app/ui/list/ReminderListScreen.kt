@@ -141,6 +141,7 @@ import com.pomni.app.data.db.Topic
 import com.pomni.app.data.db.resolvedCompletionPhotoPaths
 import com.pomni.app.data.db.resolvedTopicIds
 import com.pomni.app.data.db.Urgency
+import com.pomni.app.ui.UrgencyLevelBars
 import com.pomni.app.ui.CompletionCommentDialog
 import com.pomni.app.ui.PhotoSelectionDialog
 import com.pomni.app.ui.SubtasksCompletionDialog
@@ -1315,14 +1316,7 @@ fun ReminderListScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
                         ) {
-                            val urgencyDesc = stringResource(
-                                R.string.tasks_priority_content_description,
-                                stringResource(urgencyLabelRes(quickReminder.urgency)),
-                            )
-                            PriorityBars(
-                                urgency = quickReminder.urgency,
-                                modifier = Modifier.semantics { contentDescription = urgencyDesc },
-                            )
+                            PriorityBars(urgency = quickReminder.urgency)
                             quickTopics.forEach { topic ->
                                 TimelineTopicChip(topic = topic, muted = false)
                             }
@@ -2582,28 +2576,7 @@ private fun PriorityBars(
     urgency: Urgency,
     modifier: Modifier = Modifier,
 ) {
-    val filledCount = when (urgency) {
-        Urgency.NORMAL -> 1
-        Urgency.IMPORTANT -> 2
-        Urgency.URGENT -> 3
-    }
-    val filledColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val emptyColor = MaterialTheme.colorScheme.outlineVariant
-    Row(
-        modifier = modifier.height(18.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-    ) {
-        listOf(7.dp, 12.dp, 17.dp).forEachIndexed { index, barHeight ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(if (index < filledCount) filledColor else emptyColor),
-            )
-        }
-    }
+    UrgencyLevelBars(urgency = urgency, modifier = modifier)
 }
 
 @Composable

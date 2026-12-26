@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -125,6 +126,7 @@ import com.pomni.app.ui.formatClockTime
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.recurrenceLabelRes
 import com.pomni.app.ui.theme.UrgencyColors
+import com.pomni.app.ui.UrgencyLevelBars
 import com.pomni.app.ui.urgencyLabelRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1221,11 +1223,21 @@ internal fun CalendarDetailSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    DetailChip(
-                                        text = stringResource(urgencyLabelRes(reminder.urgency)),
-                                        containerColor = UrgencyColors.container(reminder.urgency),
-                                        contentColor = UrgencyColors.content(reminder.urgency),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .heightIn(min = 32.dp)
+                                            .semantics(mergeDescendants = true) {}
+                                            .testTag("calendar_detail_urgency_level"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        UrgencyLevelBars(urgency = reminder.urgency)
+                                        Text(
+                                            text = stringResource(urgencyLabelRes(reminder.urgency)),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                     topics.forEach { topic ->
                                         DetailTopicChip(topic = topic, iconStore = iconStore)
                                     }

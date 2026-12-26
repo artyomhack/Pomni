@@ -103,9 +103,46 @@ class ReminderNotifier(
         NotificationManagerCompat.from(appContext).notify(reminder.id.toInt(), notification)
     }
 
+    @SuppressLint("MissingPermission")
+    fun showAdvanceWarning(reminder: Reminder, minutes: Int) {
+        if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) return
+        ensureChannel()
+        val intervalLabel = advanceIntervalLabel(minutes)
+        val title = appContext.getString(R.string.advance_warning_title, intervalLabel, reminder.text)
+        val channelId = if (reminder.alarmEnabled) ALARM_CHANNEL_ID else NOTIFICATION_CHANNEL_ID
+        val notification = NotificationCompat.Builder(appContext, channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(formatDueAt(reminder.dueAtUtc, timeFormatProvider()))
+            .setContentIntent(contentIntent())
+            .setAutoCancel(true)
+            .setPriority(priorityFor(reminder.urgency))
+            .build()
+        NotificationManagerCompat.from(appContext).notify(
+            advanceWarningNotificationId(reminder.id, minutes),
+            notification,
+        )
+    }
+
+    fun cancelAdvanceWarnings(reminderId: Long) {
+        com.pomni.app.data.AppSettings.ADVANCE_REMINDER_OPTIONS.forEach { minutes ->
+            NotificationManagerCompat.from(appContext).cancel(
+                advanceWarningNotificationId(reminderId, minutes),
+            )
+        }
+    }
+
     fun cancel(reminderId: Long) {
         NotificationManagerCompat.from(appContext).cancel(reminderId.toInt())
+        cancelAdvanceWarnings(reminderId)
     }
+
+    private fun advanceIntervalLabel(minutes: Int): String =
+        if (minutes >= 60 && minutes % 60 == 0) {
+            appContext.getString(R.string.advance_interval_hours, minutes / 60)
+        } else {
+            appContext.getString(R.string.advance_interval_minutes, minutes)
+        }
 
     private fun priorityFor(urgency: Urgency): Int = when (urgency) {
         Urgency.URGENT, Urgency.IMPORTANT -> NotificationCompat.PRIORITY_HIGH

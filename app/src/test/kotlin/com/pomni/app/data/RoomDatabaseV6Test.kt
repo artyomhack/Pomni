@@ -39,8 +39,8 @@ class RoomDatabaseV6Test {
     }
 
     @Test
-    fun `database version is 8`() {
-        assertEquals(8, db.openHelper.readableDatabase.version)
+    fun `database version is 9`() {
+        assertEquals(9, db.openHelper.readableDatabase.version)
     }
 
     @Test

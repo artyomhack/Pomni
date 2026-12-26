@@ -428,7 +428,7 @@
     <string name="calendar_detail_complete_with_photo">Выполнить с фото</string>
     <string name="calendar_detail_need_photo">Нужно фото</string>
     <string name="saved_result_chip">Есть результат</string>
-    <string name="saved_result_strip">Есть сохранённый результат</string>
+    <string name="saved_result_strip">Есть старый результат</string>
     <string name="saved_result_return">Вернуть</string>
     <string name="quick_menu_details">Подробнее</string>
     <string name="quick_menu_complete">Выполнить</string>
@@ -486,7 +486,7 @@
     <string name="version_undo_action">Вернуть</string>
 
     <string name="hint_add_long_press">Удерживайте +, чтобы надиктовать</string>
-    <string name="hint_card_long_press">Удерживайте карточку для действий</string>
+    <string name="hint_card_long_press">Удерживайте карточку для быстрых действий</string>
     <string name="settings_missed_summary_title">Сводка о пропущенных</string>
     <string name="settings_missed_summary_description">Уведомление «Пропущено задач: N» — не чаще раза в день</string>
     <string name="settings_missed_summary_enabled">Присылать сводку</string>
@@ -514,4 +514,29 @@
     <string name="filters_photo_option">Фото-подтверждение</string>
     <string name="analytics_period_clear">Очистить</string>
     <string name="analytics_period_empty_hint">Выберите начало и конец периода в календаре</string>
+    <string name="missed_actions_content_description">Действия с задачей</string>
+    <string name="rescheduled_snackbar">Перенесено</string>
+    <string name="urgency_level_content_description">Срочность: %1$s</string>
+    <string name="urgency_level_high">высокая</string>
+    <string name="urgency_level_medium">средняя</string>
+    <string name="urgency_level_normal">обычная</string>
+    <string name="advance_title">Предупредить заранее</string>
+    <string name="advance_off">Выключено</string>
+    <string name="advance_summary">За %1$s</string>
+    <string name="advance_interval_minutes">%1$d мин</string>
+    <string name="advance_interval_hours">%1$d ч</string>
+    <string name="advance_warning_title">Через %1$s: %2$s</string>
+    <string name="advance_reset_default">Как в настройках</string>
+    <string name="advance_section_description">Отдельное уведомление до наступления напоминания</string>
+    <string name="view_open_action">Открыть</string>
+    <string name="quick_actions_label">Быстрые действия</string>
+    <string name="quick_menu_return_active">Вернуть в активные</string>
+    <string name="edit_unsaved_title">Сохранить изменения?</string>
+    <string name="edit_unsaved_text">Есть несохранённые изменения</string>
+    <string name="edit_unsaved_discard">Не сохранять</string>
+    <string name="analytics_bucket_night_name">ночь</string>
+    <string name="analytics_bucket_morning_name">утро</string>
+    <string name="analytics_bucket_day_name">день</string>
+    <string name="analytics_bucket_evening_name">вечер</string>
+    <string name="analytics_bucket_range">%1$s %2$s–%3$s</string>
 </resources>

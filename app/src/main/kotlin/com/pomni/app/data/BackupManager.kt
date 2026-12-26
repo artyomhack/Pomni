@@ -136,6 +136,11 @@ class BackupManager(
                     ?.let(settings::setTheme)
                 TimeFormat.entries.firstOrNull { it.name == settingsJson.optString("timeFormat") }
                     ?.let(settings::setTimeFormat)
+                if (settingsJson.has("defaultAdvanceReminderMinutes")) {
+                    settings.setDefaultAdvanceReminderMinutes(
+                        settingsJson.optJSONArray("defaultAdvanceReminderMinutes").toIntList(),
+                    )
+                }
             }
             TopicIconBitmapCache.clear()
             onRestored()
@@ -160,6 +165,10 @@ class BackupManager(
                 JSONObject().apply {
                     put("theme", settings.theme.value.name)
                     put("timeFormat", settings.timeFormat.value.name)
+                    put(
+                        "defaultAdvanceReminderMinutes",
+                        JSONArray(settings.defaultAdvanceReminderMinutes.value),
+                    )
                 },
             )
             put("topics", JSONArray(topics.map(::topicToJson)))
@@ -246,6 +255,8 @@ class BackupManager(
         putNullable("completedAtUtc", reminder.completedAtUtc)
         putNullable("completionComment", reminder.completionComment)
         putNullable("deletedAtUtc", reminder.deletedAtUtc)
+        val advance = reminder.advanceReminderMinutes
+        if (advance == null) put("advanceReminderMinutes", JSONObject.NULL) else put("advanceReminderMinutes", JSONArray(advance))
     }
 
     private fun parseTopics(array: JSONArray?): List<Topic> {
@@ -290,6 +301,11 @@ class BackupManager(
                 completedAtUtc = obj.optNullableLong("completedAtUtc"),
                 completionComment = obj.optNullableString("completionComment"),
                 deletedAtUtc = obj.optNullableLong("deletedAtUtc"),
+                advanceReminderMinutes = if (!obj.has("advanceReminderMinutes") || obj.isNull("advanceReminderMinutes")) {
+                    null
+                } else {
+                    obj.optJSONArray("advanceReminderMinutes").toIntList()
+                },
             )
         }
     }
@@ -376,8 +392,8 @@ class BackupManager(
     companion object {
         const val FORMAT_NAME = "pomni-backup"
         const val FORMAT_VERSION = 1
-        const val DATABASE_VERSION = 8
-        private val LEGACY_DATABASE_VERSIONS = setOf(6, 7, 8)
+        const val DATABASE_VERSION = 9
+        private val LEGACY_DATABASE_VERSIONS = setOf(6, 7, 8, 9)
         const val FILE_EXTENSION = "pomni"
         private const val MANIFEST_ENTRY = "manifest.json"
         private const val FILE_PREFIX = "files/"

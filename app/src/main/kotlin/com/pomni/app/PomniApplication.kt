@@ -18,6 +18,7 @@ import com.pomni.app.data.db.MIGRATION_4_5
 import com.pomni.app.data.db.MIGRATION_5_6
 import com.pomni.app.data.db.MIGRATION_6_7
 import com.pomni.app.data.db.MIGRATION_7_8
+import com.pomni.app.data.db.MIGRATION_8_9
 import com.pomni.app.data.db.PomniDatabase
 import com.pomni.app.notifications.AlarmReminderScheduler
 import com.pomni.app.notifications.MissedSummaryScheduler
@@ -73,9 +74,15 @@ class AppContainer(application: Application) {
 
     val photoStore: PhotoStore = PhotoStore(application, clock)
 
-    val scheduler: ReminderScheduler = AlarmReminderScheduler(application)
-
     val settings: AppSettings = AppSettings(application)
+
+    val scheduler: ReminderScheduler = AlarmReminderScheduler(
+        context = application,
+        advanceMinutesProvider = { reminder ->
+            reminder.advanceReminderMinutes ?: settings.defaultAdvanceReminderMinutes.value
+        },
+        nowProvider = { clock.millis() },
+    )
 
     val notifier: ReminderNotifier = ReminderNotifier(application) { settings.timeFormat.value }
 
@@ -95,7 +102,7 @@ class AppContainer(application: Application) {
         )
 
     /** Репозиторий для UI/приёмников: планирует и отменяет будильники при изменениях. */
-    val repository: ReminderRepository = SchedulingReminderRepository(localRepository, scheduler)
+    val repository: ReminderRepository = SchedulingReminderRepository(localRepository, scheduler, notifier)
 
     val reminderAlarmHandler: ReminderAlarmHandler =
         ReminderAlarmHandler(localRepository, scheduler, notifier, clock, zone)
@@ -173,5 +180,5 @@ class AppContainer(application: Application) {
 /** Продуктовая сборка БД (имя параметризовано для теста регистрации миграций). */
 internal fun buildPomniDatabase(context: Context, databaseName: String = "pomni.db"): PomniDatabase =
     Room.databaseBuilder(context, PomniDatabase::class.java, databaseName)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
         .build()

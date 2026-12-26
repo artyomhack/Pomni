@@ -14,6 +14,7 @@ import java.time.DayOfWeek
 class SchedulingReminderRepository(
     private val delegate: ReminderRepository,
     private val scheduler: ReminderScheduler,
+    private val notifier: ReminderNotifier? = null,
 ) : ReminderRepository {
     override fun observeActive(): Flow<List<Reminder>> = delegate.observeActive()
 
@@ -40,6 +41,7 @@ class SchedulingReminderRepository(
         description: String?,
         descriptionVoicePath: String?,
         descriptionVoiceDurationMs: Long?,
+        advanceReminderMinutes: List<Int>?,
     ): Long {
         val id = delegate.createReminder(
             text = text,
@@ -54,6 +56,7 @@ class SchedulingReminderRepository(
             description = description,
             descriptionVoicePath = descriptionVoicePath,
             descriptionVoiceDurationMs = descriptionVoiceDurationMs,
+            advanceReminderMinutes = advanceReminderMinutes,
         )
         delegate.getReminder(id)?.let(scheduler::schedule)
         return id
@@ -68,6 +71,7 @@ class SchedulingReminderRepository(
         val completed = delegate.completeReminder(id, photoPaths)
         if (completed) {
             scheduler.cancel(id)
+            notifier?.cancel(id)
         }
         return completed
     }
@@ -76,6 +80,7 @@ class SchedulingReminderRepository(
         delegate.setCompleted(id, completed)
         if (completed) {
             scheduler.cancel(id)
+            notifier?.cancel(id)
         } else {
             delegate.getReminder(id)?.let(scheduler::schedule)
         }
@@ -88,11 +93,13 @@ class SchedulingReminderRepository(
     override suspend fun deleteReminder(id: Long) {
         delegate.deleteReminder(id)
         scheduler.cancel(id)
+        notifier?.cancel(id)
     }
 
     override suspend fun softDeleteReminder(id: Long) {
         delegate.softDeleteReminder(id)
         scheduler.cancel(id)
+        notifier?.cancel(id)
     }
 
     override fun observeDeleted(): Flow<List<Reminder>> = delegate.observeDeleted()
@@ -105,6 +112,7 @@ class SchedulingReminderRepository(
     override suspend fun deleteReminderPermanently(id: Long) {
         delegate.deleteReminderPermanently(id)
         scheduler.cancel(id)
+        notifier?.cancel(id)
     }
 
     override suspend fun clearDeletedReminders(): Int {

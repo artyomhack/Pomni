@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -35,6 +37,7 @@ import com.pomni.app.data.db.Urgency
 import com.pomni.app.ui.theme.PomniTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -380,7 +383,7 @@ class CalendarDetailSheetTest {
     }
 
     @Test
-    fun `completed sheet shows subtasks separately and toggles checkbox`() {
+    fun `completed sheet shows subtasks separately and they are read-only`() {
         var savedDescription: String? = null
         val reminder = Reminder(
             id = 7L,
@@ -423,11 +426,9 @@ class CalendarDetailSheetTest {
         composeRule.onNodeWithTag("calendar_detail_subtasks").assertExists()
         composeRule.onNodeWithTag("calendar_detail_description").assertExists()
 
-        composeRule.onNodeWithTag("calendar_detail_subtask_checkbox_0").performClick()
-        composeRule.waitForIdle()
-
-        val decoded = DescriptionCodec.decode(savedDescription).filterIsInstance<DescriptionBlock.ChecklistItem>()
-        assertEquals(listOf(true, true), decoded.map { it.checked })
+        composeRule.onNodeWithTag("calendar_detail_subtask_checkbox_0")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        assertNull(savedDescription)
     }
 
     @Test

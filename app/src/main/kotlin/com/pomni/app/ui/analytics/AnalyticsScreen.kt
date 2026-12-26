@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -74,6 +78,7 @@ import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.theme.PomniBackground
 import com.pomni.app.ui.theme.PomniCoolLightBackground
+import com.pomni.app.ui.formatClockTime
 import com.pomni.app.ui.theme.PomniHeatmapDark
 import com.pomni.app.ui.theme.PomniHeatmapLight
 import com.pomni.app.ui.theme.PomniHeatmapStandard
@@ -121,6 +126,9 @@ fun AnalyticsScreen(
         if (focusedTopicId == null) allCompletions else allCompletions.filter { it.topicId == focusedTopicId }
     }
     val heatColors = analyticsHeatColors()
+    // Состояние горизонтальной ленты активности живёт на уровне экрана, а не элемента LazyColumn:
+    // при прокрутке вниз карточка выпадает из композиции, и её позиция не должна сбрасываться.
+    val heatmapScrollState = rememberScrollState()
     val barColor = analyticsBarColor()
     val selectedDate = selectedDayEpoch.takeIf { it != Long.MIN_VALUE }?.let(LocalDate::ofEpochDay)
     val periodRange: Pair<LocalDate, LocalDate>? = if (
@@ -329,6 +337,7 @@ fun AnalyticsScreen(
                                 heatmap = yearHeatmap,
                                 selectedDate = selectedDate,
                                 heatColors = heatColors,
+                                scrollState = heatmapScrollState,
                                 onSelectDate = { selectedDayEpoch = it.toEpochDay() },
                             )
                         }
@@ -339,7 +348,7 @@ fun AnalyticsScreen(
                                 DayDetailCard(detail = detail, zone = zone, timeFormatter = timeFormatter)
                             }
                         }
-                        item(key = "insights") { InsightsCard(yearInsights) }
+                        item(key = "insights") { InsightsCard(yearInsights, timeFormat = timeFormat) }
                     }
                     AnalyticsMode.WEEK -> {
                         item(key = "week_bars") {
@@ -351,7 +360,7 @@ fun AnalyticsScreen(
                             )
                         }
                         item(key = "stats") { MetricsRow(weekStats) }
-                        item(key = "week_insights") { InsightsCard(weekInsights, showComparison = false) }
+                        item(key = "week_insights") { InsightsCard(weekInsights, showComparison = false, timeFormat = timeFormat) }
                         item(key = "categories") { CategoryCard(weekShares, focusedTopicId, { focusedTopicId = if (focusedTopicId == it) null else it }) }
                     }
                     AnalyticsMode.MONTH -> {
@@ -387,7 +396,7 @@ fun AnalyticsScreen(
                         if (periodStats != null && periodShares != null && periodInsights != null) {
                             item(key = "stats") { MetricsRow(periodStats) }
                             item(key = "categories") { CategoryCard(periodShares, focusedTopicId, { focusedTopicId = if (focusedTopicId == it) null else it }) }
-                            item(key = "insights") { InsightsCard(periodInsights) }
+                            item(key = "insights") { InsightsCard(periodInsights, timeFormat = timeFormat) }
                         } else {
                             item(key = "period_empty") {
                                 AnalyticsCard(modifier = Modifier.testTag("analytics_period_empty")) {
@@ -521,11 +530,14 @@ private fun YearHeatmapCard(
     heatmap: YearHeatmap,
     selectedDate: LocalDate?,
     heatColors: List<Color>,
+    scrollState: ScrollState,
     onSelectDate: (LocalDate) -> Unit,
 ) {
-    val scrollState = rememberScrollState()
-    LaunchedEffect(heatmap.weeks.size, heatmap.year, scrollState.maxValue) {
-        if (scrollState.maxValue > 0) scrollState.scrollTo(scrollState.maxValue)
+    // Прокручиваем к актуальным неделям один раз при смене года/размере ленты,
+    // а не при каждом возврате карточки в композицию — иначе лента дёргается.
+    LaunchedEffect(heatmap.year, heatmap.weeks.size) {
+        snapshotFlow { scrollState.maxValue }.filter { it > 0 }.first()
+        scrollState.scrollTo(scrollState.maxValue)
     }
     AnalyticsCard(modifier = Modifier.testTag("analytics_heatmap_card")) {
         CardHeader(
@@ -894,6 +906,7 @@ private fun CategoryCard(
 private fun InsightsCard(
     insights: AnalyticsInsights,
     showComparison: Boolean = true,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
 ) {
     AnalyticsCard(modifier = Modifier.testTag("analytics_insights")) {
         CardHeader(title = stringResource(R.string.analytics_insights_title))
@@ -906,13 +919,17 @@ private fun InsightsCard(
             return@AnalyticsCard
         }
         insights.peakTimeBucket?.let { bucket ->
+            val (nameRes, startHour, endHour) = when (bucket) {
+                PeakTimeBucket.NIGHT -> Triple(R.string.analytics_bucket_night_name, 22, 6)
+                PeakTimeBucket.MORNING -> Triple(R.string.analytics_bucket_morning_name, 6, 12)
+                PeakTimeBucket.DAY -> Triple(R.string.analytics_bucket_day_name, 12, 17)
+                PeakTimeBucket.EVENING -> Triple(R.string.analytics_bucket_evening_name, 17, 22)
+            }
             val label = stringResource(
-                when (bucket) {
-                    PeakTimeBucket.NIGHT -> R.string.analytics_bucket_night
-                    PeakTimeBucket.MORNING -> R.string.analytics_bucket_morning
-                    PeakTimeBucket.DAY -> R.string.analytics_bucket_day
-                    PeakTimeBucket.EVENING -> R.string.analytics_bucket_evening
-                },
+                R.string.analytics_bucket_range,
+                stringResource(nameRes),
+                formatClockTime(startHour, 0, timeFormat),
+                formatClockTime(endHour, 0, timeFormat),
             )
             InsightRow(
                 iconRes = R.drawable.ic_clock,

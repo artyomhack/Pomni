@@ -108,7 +108,12 @@ class NotificationReceiversTest {
             dueAtUtc = System.currentTimeMillis() - 60_000L,
         )
         assertTrue(overdueId > 0)
-        assertTrue(shadowAlarmManager.scheduledAlarms.isNotEmpty())
+        // Просроченное напоминание не ставится в будильник сразу при создании.
+        assertTrue(
+            shadowAlarmManager.scheduledAlarms.none {
+                shadowOf(it.operation).savedIntent.action == ACTION_ALARM
+            },
+        )
 
         BootCompletedReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
 

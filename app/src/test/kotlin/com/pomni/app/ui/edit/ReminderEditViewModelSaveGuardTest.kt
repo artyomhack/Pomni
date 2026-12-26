@@ -58,6 +58,7 @@ class ReminderEditViewModelSaveGuardTest {
             description: String?,
             descriptionVoicePath: String?,
             descriptionVoiceDurationMs: Long?,
+            advanceReminderMinutes: List<Int>?,
         ): Long {
             gate.await()
             return delegate.createReminder(
@@ -73,6 +74,7 @@ class ReminderEditViewModelSaveGuardTest {
                 description = description,
                 descriptionVoicePath = descriptionVoicePath,
                 descriptionVoiceDurationMs = descriptionVoiceDurationMs,
+                advanceReminderMinutes = advanceReminderMinutes,
             )
         }
     }

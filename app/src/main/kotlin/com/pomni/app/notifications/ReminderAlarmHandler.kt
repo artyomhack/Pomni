@@ -34,6 +34,23 @@ class ReminderAlarmHandler(
         }
     }
 
+    /** Предупреждение заранее: только показывает отдельное уведомление, не меняя повтор. */
+    suspend fun onAdvanceWarning(reminderId: Long, minutes: Int) {
+        val reminder = repository.getReminder(reminderId)
+        if (reminder == null) {
+            notifier.cancel(reminderId)
+            return
+        }
+        if (reminder.isCompleted || reminder.deletedAtUtc != null) {
+            notifier.cancel(reminderId)
+            return
+        }
+        val now = clock.millis()
+        val triggerAt = reminder.dueAtUtc - minutes * 60_000L
+        if (triggerAt > now || reminder.dueAtUtc <= now) return
+        notifier.showAdvanceWarning(reminder, minutes)
+    }
+
     private fun nextAfterNow(reminder: Reminder): Long {
         val now = clock.millis()
         var next = RecurrenceCalculator.next(reminder.dueAtUtc, reminder.recurrence, reminder.repeatDays, zone)

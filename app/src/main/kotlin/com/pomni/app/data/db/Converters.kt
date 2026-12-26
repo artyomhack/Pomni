@@ -45,4 +45,15 @@ class Converters {
     @TypeConverter
     fun stringToStringList(value: String): List<String> =
         if (value.isBlank()) emptyList() else value.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    @TypeConverter
+    fun intListToString(value: List<Int>?): String? =
+        value?.joinToString(",")
+
+    @TypeConverter
+    fun stringToIntList(value: String?): List<Int>? = when {
+        value == null -> null
+        value.isBlank() -> emptyList()
+        else -> value.split(",").mapNotNull { it.trim().toIntOrNull() }.distinct()
+    }
 }

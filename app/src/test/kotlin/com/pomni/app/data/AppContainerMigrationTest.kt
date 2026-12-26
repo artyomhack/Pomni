@@ -44,7 +44,7 @@ class AppContainerMigrationTest {
             assertEquals("Старое", old!!.text)
             assertNull(old.completedAtUtc)
             assertNull(old.completionComment)
-            assertEquals(8, db.openHelper.readableDatabase.version)
+            assertEquals(9, db.openHelper.readableDatabase.version)
             assertEquals(false, old.alarmEnabled)
             assertNull(old.description)
             assertEquals(listOf("photos/reminder_1_1.jpg"), old.resolvedCompletionPhotoPaths)

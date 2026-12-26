@@ -9,12 +9,14 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.pomni.app.data.AppTheme
 import com.pomni.app.ui.theme.PomniTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -164,5 +166,88 @@ class TaskDateStripTest {
         val next = bounds(today.plusDays(1))
         assertTrue(next.top.value == cell.top.value)
         assertTrue(next.bottom.value == cell.bottom.value)
+    }
+
+    @Test
+    fun `expanded calendar reports tapped day and lets switching months`() {
+        var clicked: LocalDate? = null
+        composeRule.setContent {
+            PomniTheme {
+                TaskDateStrip(
+                    today = today,
+                    selectedDay = today,
+                    dayInfo = emptyMap(),
+                    expanded = true,
+                    onToggleExpanded = {},
+                    onDayClick = { clicked = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("date_month_day_20261224").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LocalDate.of(2026, 12, 24), clicked)
+
+        composeRule.onNodeWithTag("date_month_next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_month_day_20270115").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LocalDate.of(2027, 1, 15), clicked)
+
+        composeRule.onNodeWithTag("date_month_prev").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_month_day_20261223").assertExists()
+    }
+
+    @Test
+    fun `rapid repeated open close toggles keep final state consistent`() {
+        var expanded by mutableStateOf(false)
+        composeRule.setContent {
+            PomniTheme {
+                TaskDateStrip(
+                    today = today,
+                    selectedDay = today,
+                    dayInfo = emptyMap(),
+                    expanded = expanded,
+                    onToggleExpanded = { expanded = !expanded },
+                    onDayClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        repeat(29) {
+            expanded = !expanded
+            composeRule.waitForIdle()
+        }
+        // Нечётное число переключений из false оставляет календарь раскрытым.
+        composeRule.onNodeWithTag("date_month_grid").assertExists()
+        composeRule.waitForIdle()
+        expanded = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_strip_pager").assertExists()
+        composeRule.onNodeWithTag("date_month_grid").assertDoesNotExist()
+    }
+
+    @Test
+    fun `selected day from another month moves date strip to its week`() {
+        var selected by mutableStateOf(today)
+        composeRule.setContent {
+            PomniTheme {
+                TaskDateStrip(
+                    today = today,
+                    selectedDay = selected,
+                    dayInfo = emptyMap(),
+                    onDayClick = { selected = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("date_strip_day_20270115").assertDoesNotExist()
+
+        selected = LocalDate.of(2027, 1, 15)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("date_strip_day_20270115").assertExists()
     }
 }

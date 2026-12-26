@@ -1,6 +1,7 @@
 package com.pomni.app.ui.edit
 
 import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -124,9 +125,19 @@ fun ReminderEditScreen(
     onDone: (saved: Boolean) -> Unit,
     allowPastDates: Boolean = false,
     timeFormat: TimeFormat = TimeFormat.HOURS_24,
+    defaultAdvanceReminderMinutes: List<Int> = emptyList(),
     voiceViewModel: VoiceInputViewModel? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showUnsavedDialog by remember { mutableStateOf(false) }
+    val attemptClose: () -> Unit = {
+        if (viewModel.hasUnsavedChanges()) {
+            showUnsavedDialog = true
+        } else {
+            onDone(false)
+        }
+    }
+    BackHandler { attemptClose() }
     val context = LocalContext.current
     val voiceNoteStore = remember(context) { VoiceNoteStore(context) }
     val photoStore = remember(context) { PhotoStore(context) }
@@ -199,6 +210,7 @@ fun ReminderEditScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var recurrenceSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var advanceSheetOpen by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var newSubtaskText by rememberSaveable { mutableStateOf("") }
     val timeText = remember(selectedTime, timeFormat) {
@@ -243,7 +255,7 @@ fun ReminderEditScreen(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
-                    onClick = { onDone(false) },
+                    onClick = { attemptClose() },
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
@@ -369,6 +381,44 @@ fun ReminderEditScreen(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
+            }
+
+            val effectiveAdvance = state.advanceReminderMinutes ?: defaultAdvanceReminderMinutes
+            EditCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("advance_reminder_row")
+                        .clickable { advanceSheetOpen = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_bell),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.advance_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = advanceSummaryText(effectiveAdvance),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("advance_reminder_summary"),
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
             EditCard {
@@ -789,6 +839,59 @@ fun ReminderEditScreen(
         }
     }
 
+    if (advanceSheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { advanceSheetOpen = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            val currentSelection = state.advanceReminderMinutes ?: defaultAdvanceReminderMinutes
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .testTag("advance_reminder_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.advance_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.pomni.app.data.AppSettings.ADVANCE_REMINDER_OPTIONS.forEach { minutes ->
+                        val selected = minutes in currentSelection
+                        val updated = if (selected) {
+                            currentSelection - minutes
+                        } else {
+                            (currentSelection + minutes).sorted()
+                        }
+                        RepeatDayChip(
+                            label = advanceIntervalLabel(minutes),
+                            selected = selected,
+                            onClick = { viewModel.onAdvanceReminderMinutesChange(updated) },
+                            modifier = Modifier.testTag("advance_option_$minutes"),
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        viewModel.onAdvanceReminderMinutesReset()
+                        advanceSheetOpen = false
+                    },
+                    modifier = Modifier.testTag("advance_reset_default"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.advance_reset_default),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
     if (descriptionEditorOpen) {
         DescriptionEditorDialog(
             initialBlocks = state.description,
@@ -855,6 +958,44 @@ fun ReminderEditScreen(
                 showTimePicker = false
             },
             onDismiss = { showTimePicker = false },
+        )
+    }
+
+    if (showUnsavedDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedDialog = false },
+            title = { Text(stringResource(R.string.edit_unsaved_title)) },
+            text = { Text(stringResource(R.string.edit_unsaved_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnsavedDialog = false
+                        viewModel.save()
+                    },
+                    modifier = Modifier.testTag("unsaved_save_button"),
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            showUnsavedDialog = false
+                            onDone(false)
+                        },
+                        modifier = Modifier.testTag("unsaved_discard_button"),
+                    ) {
+                        Text(stringResource(R.string.edit_unsaved_discard))
+                    }
+                    TextButton(
+                        onClick = { showUnsavedDialog = false },
+                        modifier = Modifier.testTag("unsaved_cancel_button"),
+                    ) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
         )
     }
 
@@ -988,6 +1129,22 @@ private fun EditBottomBar(
             Text(stringResource(R.string.save), style = MaterialTheme.typography.labelLarge)
         }
     }
+}
+
+
+@Composable
+private fun advanceIntervalLabel(minutes: Int): String =
+    if (minutes >= 60 && minutes % 60 == 0) {
+        stringResource(R.string.advance_interval_hours, minutes / 60)
+    } else {
+        stringResource(R.string.advance_interval_minutes, minutes)
+    }
+
+@Composable
+private fun advanceSummaryText(minutes: List<Int>): String {
+    if (minutes.isEmpty()) return stringResource(R.string.advance_off)
+    val labels = minutes.sortedDescending().map { advanceIntervalLabel(it) }
+    return stringResource(R.string.advance_summary, labels.joinToString(" и за "))
 }
 
 @Composable

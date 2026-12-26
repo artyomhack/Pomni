@@ -91,6 +91,7 @@ fun PersonalizationScreen(
     backupManager: BackupManager,
     appVersion: String,
     onRescheduleSummary: () -> Unit = {},
+    onAdvanceSettingsChanged: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val topics by viewModel.topics.collectAsStateWithLifecycle()
@@ -102,6 +103,7 @@ fun PersonalizationScreen(
     val missedSummaryEnabled by settings.missedSummaryEnabled.collectAsStateWithLifecycle()
     val missedSummaryIntervalDays by settings.missedSummaryIntervalDays.collectAsStateWithLifecycle()
     val missedSummaryHour by settings.missedSummaryHour.collectAsStateWithLifecycle()
+    val defaultAdvanceMinutes by settings.defaultAdvanceReminderMinutes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var backupBusy by remember { mutableStateOf(false) }
@@ -298,6 +300,39 @@ fun PersonalizationScreen(
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(
+                                text = stringResource(R.string.advance_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.advance_section_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                com.pomni.app.data.AppSettings.ADVANCE_REMINDER_OPTIONS.forEach { minutes ->
+                                    val selected = minutes in defaultAdvanceMinutes
+                                    val updated = if (selected) {
+                                        defaultAdvanceMinutes - minutes
+                                    } else {
+                                        (defaultAdvanceMinutes + minutes).sorted()
+                                    }
+                                    SettingOptionPill(
+                                        label = personalizationAdvanceLabel(minutes),
+                                        selected = selected,
+                                        onClick = {
+                                            settings.setDefaultAdvanceReminderMinutes(updated)
+                                            onAdvanceSettingsChanged()
+                                        },
+                                        modifier = Modifier.testTag("advance_default_$minutes"),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +396,7 @@ fun PersonalizationScreen(
                                 ) {
                                     listOf(9, 12, 18, 20).forEach { hour ->
                                         SettingOptionPill(
-                                            label = String.format(java.util.Locale.ROOT, "%02d:00", hour),
+                                            label = com.pomni.app.ui.formatClockTime(hour, 0, timeFormat),
                                             selected = missedSummaryHour == hour,
                                             onClick = {
                                                 settings.setMissedSummaryHour(hour)
@@ -617,6 +652,15 @@ fun PersonalizationScreen(
         )
     }
 }
+
+
+@Composable
+private fun personalizationAdvanceLabel(minutes: Int): String =
+    if (minutes >= 60 && minutes % 60 == 0) {
+        stringResource(R.string.advance_interval_hours, minutes / 60)
+    } else {
+        stringResource(R.string.advance_interval_minutes, minutes)
+    }
 
 @Composable
 private fun SettingsSection(

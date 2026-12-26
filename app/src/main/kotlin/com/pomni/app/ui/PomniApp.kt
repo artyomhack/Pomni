@@ -121,6 +121,7 @@ fun PomniApp(container: AppContainer) {
     var editSession by rememberSaveable { mutableLongStateOf(0L) }
     var editFromCalendar by rememberSaveable { mutableStateOf(false) }
     var editFromArchive by rememberSaveable { mutableStateOf(false) }
+    var viewReminderId by rememberSaveable { mutableLongStateOf(NO_REMINDER_ID) }
     var pendingVoiceText by rememberSaveable { mutableStateOf("") }
     var pendingNewDueAtUtc by rememberSaveable { mutableLongStateOf(Long.MIN_VALUE) }
     var tab by rememberSaveable { mutableStateOf(AppTab.REMINDERS) }
@@ -314,6 +315,7 @@ fun PomniApp(container: AppContainer) {
                 },
             )
         }
+        Box(modifier = Modifier.fillMaxSize()) {
         when (tab) {
             AppTab.REMINDERS -> {
                 ReminderListScreen(
@@ -355,6 +357,11 @@ fun PomniApp(container: AppContainer) {
                     },
                     onReminderClick = { id ->
                         voiceViewModel.cancelRecognition()
+                        viewReminderId = id
+                    },
+                    onEditClick = { id ->
+                        voiceViewModel.cancelRecognition()
+                        viewReminderId = NO_REMINDER_ID
                         pendingVoiceText = ""
                         pendingNewDueAtUtc = Long.MIN_VALUE
                         editReminderId = id
@@ -381,13 +388,7 @@ fun PomniApp(container: AppContainer) {
                     timeFormat = timeFormat,
                     onPlannedClick = { id ->
                         voiceViewModel.cancelRecognition()
-                        pendingVoiceText = ""
-                        pendingNewDueAtUtc = Long.MIN_VALUE
-                        editReminderId = id
-                        editSession += 1
-                        editFromCalendar = true
-                        editFromArchive = false
-                        editOpen = true
+                        viewReminderId = id
                     },
                 )
             }
@@ -410,8 +411,37 @@ fun PomniApp(container: AppContainer) {
                     zone = container.zone,
                     timeFormat = timeFormat,
                     trashRetentionDays = trashRetentionDays,
+                    onReminderClick = { id ->
+                        voiceViewModel.cancelRecognition()
+                        viewReminderId = id
+                    },
                 )
             }
+        }
+        if (viewReminderId != NO_REMINDER_ID) {
+            ReminderViewHost(
+                reminderId = viewReminderId,
+                viewModel = listViewModel,
+                iconStore = container.topicIconStore,
+                photoStore = container.photoStore,
+                topics = topics,
+                zone = container.zone,
+                timeFormat = timeFormat,
+                nowMillis = container.clock.millis(),
+                onEdit = { id ->
+                    voiceViewModel.cancelRecognition()
+                    viewReminderId = NO_REMINDER_ID
+                    pendingVoiceText = ""
+                    pendingNewDueAtUtc = Long.MIN_VALUE
+                    editReminderId = id
+                    editSession += 1
+                    editFromCalendar = tab == AppTab.CALENDAR
+                    editFromArchive = tab == AppTab.ARCHIVE
+                    editOpen = true
+                },
+                onClose = { viewReminderId = NO_REMINDER_ID },
+            )
+        }
         }
     } else if (personalizationOpen) {
         PersonalizationScreen(
@@ -421,6 +451,9 @@ fun PomniApp(container: AppContainer) {
             backupManager = container.backupManager,
             appVersion = appVersion,
             onRescheduleSummary = { container.missedSummaryScheduler.reschedule() },
+            onAdvanceSettingsChanged = {
+                scope.launch { container.reminderRescheduler.rescheduleAll() }
+            },
             onBack = { personalizationOpen = false },
         )
     } else {
@@ -434,6 +467,7 @@ fun PomniApp(container: AppContainer) {
         }
         val session = editSession
         val reminderId = editReminderId.takeIf { it != NO_REMINDER_ID }
+        val editingExistingId = reminderId
         key(session) {
             ReminderEditRoute(
                 container = container,
@@ -443,7 +477,7 @@ fun PomniApp(container: AppContainer) {
                 initialDueAtUtc = pendingNewDueAtUtc.takeIf { it != Long.MIN_VALUE },
                 allowPastDates = editFromCalendar || editFromArchive,
                 timeFormat = timeFormat,
-                onDone = { saved, calendarDateUtc ->
+                onDone = { saved, calendarDateUtc, deleted ->
                     val wasFromCalendar = editFromCalendar
                     val wasFromArchive = editFromArchive
                     editOpen = false
@@ -460,6 +494,13 @@ fun PomniApp(container: AppContainer) {
                         tab = AppTab.ARCHIVE
                     } else {
                         tab = AppTab.REMINDERS
+                    }
+                    // Закрытие редактирования существующей задачи возвращает в её просмотр;
+                    // после удаления просмотр закрывается и остаётся список.
+                    if (editingExistingId != null && !deleted) {
+                        viewReminderId = editingExistingId
+                    } else {
+                        viewReminderId = NO_REMINDER_ID
                     }
                     if (saved) requestNotificationPermissionIfNeeded()
                 },
@@ -584,7 +625,7 @@ private fun ReminderEditRoute(
     initialDueAtUtc: Long?,
     allowPastDates: Boolean,
     timeFormat: TimeFormat,
-    onDone: (Boolean, Long?) -> Unit,
+    onDone: (Boolean, Long?, Boolean) -> Unit,
 ) {
     val viewModelStoreOwner = remember {
         object : ViewModelStoreOwner {
@@ -608,20 +649,27 @@ private fun ReminderEditRoute(
             }
             started = true
         }
+        val defaultAdvanceMinutes by container.settings.defaultAdvanceReminderMinutes
+            .collectAsStateWithLifecycle()
         if (started) {
             ReminderEditScreen(
                 viewModel = editViewModel,
                 iconStore = container.topicIconStore,
                 allowPastDates = allowPastDates,
                 timeFormat = timeFormat,
+                defaultAdvanceReminderMinutes = defaultAdvanceMinutes,
                 voiceViewModel = voiceViewModel,
                 onDone = { saved ->
-                    onDone(saved, editViewModel.uiState.value.calendarDateUtc)
+                    onDone(
+                        saved,
+                        editViewModel.uiState.value.calendarDateUtc,
+                        editViewModel.uiState.value.isDeleted,
+                    )
                 },
             )
         } else {
             ReminderEditLoadingScreen(
-                onCancel = { onDone(false, null) },
+                onCancel = { onDone(false, null, false) },
                 title = stringResource(
                     if (reminderId == null) R.string.edit_title_new else R.string.edit_title_existing,
                 ),

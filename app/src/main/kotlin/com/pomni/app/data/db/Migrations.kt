@@ -82,3 +82,10 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
         db.execSQL("ALTER TABLE reminders ADD COLUMN deletedAtUtc INTEGER")
     }
 }
+
+val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Предупреждения заранее: NULL у старых задач — использовать значение из настроек.
+        db.execSQL("ALTER TABLE reminders ADD COLUMN advanceReminderMinutes TEXT")
+    }
+}

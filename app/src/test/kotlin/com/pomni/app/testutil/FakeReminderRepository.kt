@@ -38,6 +38,7 @@ class FakeReminderRepository(
         val description: String? = null,
         val descriptionVoicePath: String? = null,
         val descriptionVoiceDurationMs: Long? = null,
+        val advanceReminderMinutes: List<Int>? = null,
     )
 
     private val reminders = MutableStateFlow<List<Reminder>>(emptyList())
@@ -102,9 +103,10 @@ class FakeReminderRepository(
         description: String?,
         descriptionVoicePath: String?,
         descriptionVoiceDurationMs: Long?,
+        advanceReminderMinutes: List<Int>?,
     ): Long {
         val resolvedTopics = if (topicIds.isNotEmpty()) topicIds.distinct() else listOfNotNull(topicId)
-        createCalls += CreateCall(text, dueAtUtc, urgency, resolvedTopics.firstOrNull(), resolvedTopics, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, descriptionVoiceDurationMs)
+        createCalls += CreateCall(text, dueAtUtc, urgency, resolvedTopics.firstOrNull(), resolvedTopics, recurrence, repeatDays, requirePhotoConfirmation, alarmEnabled, description, descriptionVoicePath, descriptionVoiceDurationMs, advanceReminderMinutes)
         val id = nextReminderId++
         reminders.value = reminders.value + Reminder(
             id = id,
@@ -121,6 +123,7 @@ class FakeReminderRepository(
             descriptionVoicePath = descriptionVoicePath,
             descriptionVoiceDurationMs = descriptionVoiceDurationMs,
             createdAtUtc = clock.millis(),
+            advanceReminderMinutes = advanceReminderMinutes,
         )
         return id
     }

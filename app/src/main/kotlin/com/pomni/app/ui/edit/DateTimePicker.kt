@@ -158,8 +158,11 @@ fun PomniDatePickerDialog(
                                         text = day.dayOfMonth.toString(),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = when {
-                                            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                            selected -> MaterialTheme.colorScheme.onPrimary
+                                            // Прошедший выбранный день не заливаем тёмным primary:
+                                            // в форме старого напоминания он выглядел чёрным пятном.
+                                            selected && enabled -> MaterialTheme.colorScheme.onPrimary
+                                            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                             else -> MaterialTheme.colorScheme.onSurface
                                         },
                                         textAlign = TextAlign.Center,
@@ -167,17 +170,25 @@ fun PomniDatePickerDialog(
                                             .padding(2.dp)
                                             .clip(CircleShape)
                                             .background(
-                                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                                when {
+                                                    selected && enabled -> MaterialTheme.colorScheme.primary
+                                                    selected -> MaterialTheme.colorScheme.primaryContainer
+                                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                                },
                                             )
                                             .then(
-                                                if (isToday && !selected) {
-                                                    Modifier.border(
+                                                when {
+                                                    isToday && !selected -> Modifier.border(
                                                         1.5.dp,
                                                         MaterialTheme.colorScheme.primary,
                                                         CircleShape,
                                                     )
-                                                } else {
-                                                    Modifier
+                                                    selected && !enabled -> Modifier.border(
+                                                        1.5.dp,
+                                                        MaterialTheme.colorScheme.outline,
+                                                        CircleShape,
+                                                    )
+                                                    else -> Modifier
                                                 },
                                             )
                                             .clickable(enabled = enabled) { onSelect(day) }

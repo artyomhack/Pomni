@@ -396,7 +396,7 @@ fun PersonalizationScreen(
                                 ) {
                                     listOf(9, 12, 18, 20).forEach { hour ->
                                         SettingOptionPill(
-                                            label = String.format(java.util.Locale.ROOT, "%02d:00", hour),
+                                            label = com.pomni.app.ui.formatClockTime(hour, 0, timeFormat),
                                             selected = missedSummaryHour == hour,
                                             onClick = {
                                                 settings.setMissedSummaryHour(hour)

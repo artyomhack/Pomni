@@ -78,6 +78,7 @@ import com.pomni.app.ui.dayLabelRes
 import com.pomni.app.ui.personalization.TopicColors
 import com.pomni.app.ui.theme.PomniBackground
 import com.pomni.app.ui.theme.PomniCoolLightBackground
+import com.pomni.app.ui.formatClockTime
 import com.pomni.app.ui.theme.PomniHeatmapDark
 import com.pomni.app.ui.theme.PomniHeatmapLight
 import com.pomni.app.ui.theme.PomniHeatmapStandard
@@ -347,7 +348,7 @@ fun AnalyticsScreen(
                                 DayDetailCard(detail = detail, zone = zone, timeFormatter = timeFormatter)
                             }
                         }
-                        item(key = "insights") { InsightsCard(yearInsights) }
+                        item(key = "insights") { InsightsCard(yearInsights, timeFormat = timeFormat) }
                     }
                     AnalyticsMode.WEEK -> {
                         item(key = "week_bars") {
@@ -359,7 +360,7 @@ fun AnalyticsScreen(
                             )
                         }
                         item(key = "stats") { MetricsRow(weekStats) }
-                        item(key = "week_insights") { InsightsCard(weekInsights, showComparison = false) }
+                        item(key = "week_insights") { InsightsCard(weekInsights, showComparison = false, timeFormat = timeFormat) }
                         item(key = "categories") { CategoryCard(weekShares, focusedTopicId, { focusedTopicId = if (focusedTopicId == it) null else it }) }
                     }
                     AnalyticsMode.MONTH -> {
@@ -395,7 +396,7 @@ fun AnalyticsScreen(
                         if (periodStats != null && periodShares != null && periodInsights != null) {
                             item(key = "stats") { MetricsRow(periodStats) }
                             item(key = "categories") { CategoryCard(periodShares, focusedTopicId, { focusedTopicId = if (focusedTopicId == it) null else it }) }
-                            item(key = "insights") { InsightsCard(periodInsights) }
+                            item(key = "insights") { InsightsCard(periodInsights, timeFormat = timeFormat) }
                         } else {
                             item(key = "period_empty") {
                                 AnalyticsCard(modifier = Modifier.testTag("analytics_period_empty")) {
@@ -905,6 +906,7 @@ private fun CategoryCard(
 private fun InsightsCard(
     insights: AnalyticsInsights,
     showComparison: Boolean = true,
+    timeFormat: TimeFormat = TimeFormat.HOURS_24,
 ) {
     AnalyticsCard(modifier = Modifier.testTag("analytics_insights")) {
         CardHeader(title = stringResource(R.string.analytics_insights_title))
@@ -917,13 +919,17 @@ private fun InsightsCard(
             return@AnalyticsCard
         }
         insights.peakTimeBucket?.let { bucket ->
+            val (nameRes, startHour, endHour) = when (bucket) {
+                PeakTimeBucket.NIGHT -> Triple(R.string.analytics_bucket_night_name, 22, 6)
+                PeakTimeBucket.MORNING -> Triple(R.string.analytics_bucket_morning_name, 6, 12)
+                PeakTimeBucket.DAY -> Triple(R.string.analytics_bucket_day_name, 12, 17)
+                PeakTimeBucket.EVENING -> Triple(R.string.analytics_bucket_evening_name, 17, 22)
+            }
             val label = stringResource(
-                when (bucket) {
-                    PeakTimeBucket.NIGHT -> R.string.analytics_bucket_night
-                    PeakTimeBucket.MORNING -> R.string.analytics_bucket_morning
-                    PeakTimeBucket.DAY -> R.string.analytics_bucket_day
-                    PeakTimeBucket.EVENING -> R.string.analytics_bucket_evening
-                },
+                R.string.analytics_bucket_range,
+                stringResource(nameRes),
+                formatClockTime(startHour, 0, timeFormat),
+                formatClockTime(endHour, 0, timeFormat),
             )
             InsightRow(
                 iconRes = R.drawable.ic_clock,

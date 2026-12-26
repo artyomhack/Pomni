@@ -534,4 +534,9 @@
     <string name="edit_unsaved_title">Сохранить изменения?</string>
     <string name="edit_unsaved_text">Есть несохранённые изменения</string>
     <string name="edit_unsaved_discard">Не сохранять</string>
+    <string name="analytics_bucket_night_name">ночь</string>
+    <string name="analytics_bucket_morning_name">утро</string>
+    <string name="analytics_bucket_day_name">день</string>
+    <string name="analytics_bucket_evening_name">вечер</string>
+    <string name="analytics_bucket_range">%1$s %2$s–%3$s</string>
 </resources>

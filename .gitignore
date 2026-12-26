@@ -1,12 +1,39 @@
+# OS / IDE
+.DS_Store
+Thumbs.db
 *.iml
-.gradle/
 .idea/
+.vscode/
+.fleet/
+.cursor/
+.claude/
+.gradle/
 .kotlin/
-local.properties
-build/
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Локальные сборки и секреты
+local.properties
+build/
+app/build/
 *.apk
 *.aab
-.DS_Store
+*.idsig
+*.keystore
+*.jks
+keystore.properties
+signing.properties
+.env
+*.log
+*.hprof
+*.tmp
+*.bak
+
+# Внутренние материалы разработки — не для публичного репозитория
+.agents/
+CLAUDE.md
+docs/roadmap.md
+docs/big-release-plan.md
+docs/architecture.md
+docs/adr/

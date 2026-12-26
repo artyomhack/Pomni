@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomni — личный помощник напоминаний</title>
+<meta name="description" content="Pomni — локальный Android-помощник напоминаний: голосовой ввод, подзадачи, фото-подтверждение, календарь, аналитика и резервные копии. Без сети, аккаунтов и рекламы.">
+<style>
+:root {
+  --bg: #F7F0E9;
+  --surface: #FFFAF5;
+  --field: #F1E7DE;
+  --text: #35271F;
+  --secondary: #8B7B70;
+  --accent: #76513A;
+  --on-accent: #FFFFFF;
+  --outline: #E3D5C9;
+  --shadow: 0 1px 2px rgba(53, 39, 31, .06), 0 8px 24px rgba(53, 39, 31, .05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0F1215;
+    --surface: #1A1E24;
+    --field: #242B33;
+    --text: #EDF0F4;
+    --secondary: #9AA4B2;
+    --accent: #E6D27F;
+    --on-accent: #1B1A12;
+    --outline: #2A3038;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.55 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: inherit; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 20px 56px; }
+.hero { display: flex; gap: 20px; align-items: center; margin-bottom: 28px; }
+.hero img { width: 84px; height: 84px; border-radius: 22px; box-shadow: var(--shadow); flex: none; }
+.hero h1 { font: 700 40px/1.08 Inter, system-ui, sans-serif; letter-spacing: -1.2px; margin: 0 0 6px; }
+.lead { font-size: 18px; color: var(--secondary); margin: 0; max-width: 620px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 38px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0 22px; border-radius: 24px;
+  background: var(--accent); color: var(--on-accent);
+  font-weight: 700; text-decoration: none; border: 1px solid transparent;
+}
+.btn.secondary { background: var(--surface); color: var(--text); border-color: var(--outline); }
+.section-title { font: 700 24px/1.2 Inter, system-ui, sans-serif; margin: 36px 0 14px; letter-spacing: -.3px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.card {
+  background: var(--surface); border: 1px solid var(--outline);
+  border-radius: 22px; padding: 18px; box-shadow: var(--shadow);
+}
+.card h3 { font: 700 16px/1.3 Inter, system-ui, sans-serif; margin: 0 0 6px; }
+.card p { margin: 0; color: var(--secondary); font-size: 14px; }
+.release {
+  background: var(--surface); border: 1px solid var(--outline);
+  border-radius: 22px; padding: 18px; box-shadow: var(--shadow);
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+}
+.release + .release { margin-top: 10px; }
+.release h3 { margin: 0 0 4px; font: 700 18px/1.25 Inter, system-ui, sans-serif; }
+.release .meta { color: var(--secondary); font-size: 13px; }
+.release .notes { color: var(--secondary); font-size: 14px; margin: 8px 0 0; white-space: pre-line; max-width: 620px; }
+.badge {
+  display: inline-block; margin-left: 6px; padding: 2px 9px; border-radius: 999px;
+  background: var(--field); color: var(--text); font-size: 12px; font-weight: 700; vertical-align: middle;
+}
+.release-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.release-actions .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.muted { color: var(--secondary); font-size: 14px; }
+.contact {
+  background: var(--surface); border: 1px solid var(--outline); border-radius: 22px;
+  padding: 18px; box-shadow: var(--shadow);
+}
+footer { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--outline); color: var(--secondary); font-size: 14px; display: flex; flex-wrap: wrap; gap: 10px 18px; justify-content: space-between; }
+@media (max-width: 520px) {
+  main { padding: 28px 16px 44px; }
+  .hero { align-items: flex-start; }
+  .hero img { width: 64px; height: 64px; border-radius: 18px; }
+  .hero h1 { font-size: 32px; }
+  .lead { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Иконка Pomni">
+    <div>
+      <h1>Pomni</h1>
+      <p class="lead">Личный помощник напоминаний, который живёт на вашем телефоне: без аккаунтов, сети и рекламы.</p>
+    </div>
+  </header>
+
+  <div class="actions">
+    <a class="btn" href="#releases">Скачать</a>
+    <a class="btn secondary" href="privacy.html">Политика конфиденциальности</a>
+  </div>
+
+  <h2 class="section-title">Возможности</h2>
+  <div class="grid">
+    <div class="card"><h3>Таймлайн и календарь</h3><p>Задачи по дням на понятной шкале времени, лента дат и раскрывающийся месяц.</p></div>
+    <div class="card"><h3>Голосовой ввод</h3><p>Диктуйте название и заметки — Pomni распознает речь на русском и английском.</p></div>
+    <div class="card"><h3>Подзадачи и заметки</h3><p>Разбивайте дело на шаги, ведите описание и прикрепляйте голосовые заметки.</p></div>
+    <div class="card"><h3>Фото-подтверждение</h3><p>До 5 фото из камеры или галереи и комментарий к выполнению.</p></div>
+    <div class="card"><h3>Аналитика</h3><p>Активность по дням, выполненные и созданные задачи, распределение по тематикам.</p></div>
+    <div class="card"><h3>Резервная копия</h3><p>Экспорт и восстановление данных в файле <code>.pomni</code> — без облака.</p></div>
+  </div>
+
+  <h2 class="section-title" id="releases">Релизы</h2>
+  <p class="muted">Актуальная тестовая версия — <strong>1.4</strong>. APK и описания изменений публикуются в GitHub Releases.</p>
+  <div id="release-list"></div>
+  <div class="release" id="release-fallback">
+    <div>
+      <h3>Pomni 1.4 <span class="badge">текущая тестовая сборка</span></h3>
+      <div class="meta">Android 8.0+ · локальные данные · без сети</div>
+      <p class="notes">Просмотр и редактирование разделены, перенос из просмотра, предупреждения заранее, 12/24-часовой формат, темы «Стандартная / Светлая / Тёмная», аналитика и резервные копии.</p>
+    </div>
+    <div class="release-actions">
+      <a class="btn" href="https://github.com/artyomhack/Pomni/releases/latest">Скачать APK</a>
+    </div>
+  </div>
+  <p style="margin-top:12px"><a href="https://github.com/artyomhack/Pomni/releases">Все релизы на GitHub →</a></p>
+
+  <h2 class="section-title">Связаться</h2>
+  <div class="contact">
+    <p style="margin:0 0 6px">Нашли проблему или есть пожелание? Напишите нам:</p>
+    <p style="margin:0"><a href="mailto:pomnisupport@gmail.com">pomnisupport@gmail.com</a></p>
+  </div>
+
+  <footer>
+    <span>© 2026 Pomni · <a href="privacy.html">Политика конфиденциальности</a></span>
+    <span><a href="https://github.com/artyomhack/Pomni">Исходный код на GitHub</a></span>
+  </footer>
+</main>
+<script>
+// Если в GitHub Releases уже опубликованы релизы — показываем их актуальный список.
+(function () {
+  var list = document.getElementById('release-list');
+  var fallback = document.getElementById('release-fallback');
+  if (!list || typeof fetch !== 'function') return;
+  fetch('https://api.github.com/repos/artyomhack/Pomni/releases?per_page=10')
+    .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+    .then(function (releases) {
+      if (!Array.isArray(releases) || releases.length === 0) return;
+      fallback.hidden = true;
+      releases.forEach(function (release, index) {
+        var card = document.createElement('div');
+        card.className = 'release';
+        var info = document.createElement('div');
+        var title = document.createElement('h3');
+        title.textContent = release.name || release.tag_name || 'Релиз';
+        if (index === 0) {
+          var badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = 'последний';
+          title.appendChild(badge);
+        }
+        info.appendChild(title);
+        var meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = [release.tag_name, release.published_at ? new Date(release.published_at).toLocaleDateString('ru-RU') : '', release.prerelease ? 'предрелиз' : '']
+          .filter(Boolean).join(' · ');
+        info.appendChild(meta);
+        if (release.body) {
+          var notes = document.createElement('p');
+          notes.className = 'notes';
+          notes.textContent = release.body.slice(0, 320) + (release.body.length > 320 ? '…' : '');
+          info.appendChild(notes);
+        }
+        card.appendChild(info);
+        var actions = document.createElement('div');
+        actions.className = 'release-actions';
+        var assets = Array.isArray(release.assets) ? release.assets : [];
+        var apk = assets.filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+        if (apk) {
+          var dl = document.createElement('a');
+          dl.className = 'btn';
+          dl.href = apk.browser_download_url;
+          dl.textContent = 'Скачать APK';
+          actions.appendChild(dl);
+        }
+        var page = document.createElement('a');
+        page.className = 'btn secondary';
+        page.href = release.html_url;
+        page.textContent = 'Подробнее';
+        actions.appendChild(page);
+        card.appendChild(actions);
+        list.appendChild(card);
+      });
+    })
+    .catch(function () { /* оставляем статичную карточку текущей версии */ });
+})();
+</script>
+</body>
+</html>

@@ -584,7 +584,7 @@ fun ReminderListScreen(
                             nowMillis = nowMillis,
                             onToggle = { missedExpanded = !missedExpanded },
                             onOpenActions = { reminder -> missedActionReminderId = reminder.id },
-                            modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.xs),
+                            modifier = Modifier.padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.lg),
                         )
                     }
                 }
@@ -1478,17 +1478,17 @@ private fun MissedBlock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 56.dp)
                 .clickable(onClick = onToggle)
                 .semantics { contentDescription = toggleDescription }
-                .padding(start = PomniSpacing.md, end = PomniSpacing.sm)
+                .padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.sm)
                 .testTag("missed_block_toggle"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(UrgencyColors.container(Urgency.URGENT)),
                 contentAlignment = Alignment.Center,
@@ -1502,45 +1502,45 @@ private fun MissedBlock(
             }
             Text(
                 text = stringResource(R.string.missed_block_title, reminders.size),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_up),
+                painter = painterResource(
+                    if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_right,
+                ),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(if (expanded) 180f else 0f),
+                modifier = Modifier.size(20.dp),
             )
         }
         if (expanded) {
             reminders.forEach { reminder ->
                 HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = PomniSpacing.md),
+                    modifier = Modifier.padding(horizontal = PomniSpacing.lg),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenActions(reminder) }
-                        .padding(horizontal = PomniSpacing.md, vertical = PomniSpacing.sm)
+                        .padding(horizontal = PomniSpacing.lg, vertical = PomniSpacing.md)
                         .testTag("missed_item_${reminder.id}"),
-                    verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(PomniSpacing.md),
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(PomniSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
                                 text = reminder.text,
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
@@ -1548,7 +1548,7 @@ private fun MissedBlock(
                                     R.string.missed_at,
                                     missedTimeLabel(reminder.dueAtUtc, zone, timeFormat, today),
                                 ),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
